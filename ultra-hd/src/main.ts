@@ -1,5 +1,5 @@
 import './style.css'
-import { DEFAULT_SETTINGS, type FromWorker, type Precision, type Settings, type ToWorker } from './protocol'
+import { DEFAULT_SETTINGS, type EngineHint, type FromWorker, type Quality, type Settings, type Stats, type ToWorker } from './protocol'
 import { ponteInfo, ponteScan, ponteTcp } from './ponte'
 import { FORMAT_JPEG, PtpError, PtpUsb, SONY, SonyTether, type CapturedPhoto, type PtpTransport } from './ptp'
 import { newGuid, PtpIp } from './ptpip'
@@ -26,16 +26,20 @@ const store = {
   },
 }
 
-const K_SETTINGS = 'uhd-settings-v1'
+const K_SETTINGS = 'uhd-settings-v2'
+const K_SETTINGS_OLD = 'uhd-settings-v1'
 const K_DONE = 'uhd-done-v1'
-const K_PRECISION = 'uhd-precision-v1'
+const K_ENGINE = 'uhd-engine-v2'
 const K_MODE = 'uhd-mode-v1'
 const K_TETHER = 'uhd-tether-v1'
 const K_LINK = 'uhd-link-v1'
 const K_GUID = 'uhd-ptpip-guid-v1'
 const K_CAMERA_IP = 'uhd-camera-ip-v1'
 
-let settings: Settings = { ...DEFAULT_SETTINGS, ...store.get<Partial<Settings>>(K_SETTINGS, {}) }
+// v1 → v2: o padrão de velocidade virou Turbo; o resto dos ajustes antigos continua valendo.
+const oldSettings = store.get<Partial<Settings>>(K_SETTINGS_OLD, {})
+delete oldSettings.quality
+let settings: Settings = { ...DEFAULT_SETTINGS, ...oldSettings, ...store.get<Partial<Settings>>(K_SETTINGS, {}) }
 const doneKeys = new Set<string>(store.get<string[]>(K_DONE, []))
 const saveDone = () => store.set(K_DONE, [...doneKeys].slice(-5000))
 
@@ -49,6 +53,7 @@ interface Job {
 
 let worker: Worker
 let ready = false
+let engineLabel = ''
 let nextId = 1
 const jobs = new Map<number, Job>()
 
@@ -57,8 +62,8 @@ function startWorker() {
   worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
   worker.onmessage = (e: MessageEvent<FromWorker>) => onWorker(e.data)
   worker.onerror = () => setEngine('error', 'Erro ao iniciar a IA. Recarregue a página.')
-  const hint = store.get<Precision | null>(K_PRECISION, null)
-  send({ type: 'init', denoise: settings.denoise, precision: hint ?? undefined })
+  const hint = store.get<EngineHint | null>(K_ENGINE, null)
+  send({ type: 'init', denoise: settings.denoise, hint: hint ?? undefined })
 }
 
 function send(m: ToWorker) {
@@ -72,9 +77,10 @@ function onWorker(m: FromWorker) {
       break
     case 'ready':
       ready = true
-      store.set(K_PRECISION, m.backend === 'webgpu' ? m.precision : null)
-      if (m.note) console.info('[ultra-hd]', m.backend, m.precision, m.note)
-      if (m.backend === 'webgpu') setEngine('gpu', `IA pronta · GPU${m.precision === 'fp16' ? ' (modo rápido)' : ''}`)
+      store.set(K_ENGINE, m.hint ?? null)
+      if (m.note) console.info('[ultra-hd]', m.engine, m.precision, m.note)
+      engineLabel = `${m.engine === 'gpu' ? 'motor próprio' : m.engine === 'ort' ? 'motor ONNX' : 'processador'} ${m.precision}`
+      if (m.engine !== 'wasm') setEngine('gpu', `IA pronta · GPU · ${engineLabel}`)
       else setEngine('cpu', 'Sem GPU no navegador: vai funcionar, mas muito devagar. Use o Chrome atualizado.')
       refresh()
       break
@@ -208,10 +214,19 @@ function refresh() {
   $<HTMLInputElement>('intensity').disabled = running
   $<HTMLInputElement>('intensity').value = String(Math.round(settings.intensity * 100))
   $('intensity-out').textContent = `${Math.round(settings.intensity * 100)}%`
-  $('quality-hint').textContent =
-    settings.quality === 'fast'
-      ? 'A IA trabalha na metade da resolução: cerca de 4× mais rápida. Ótima para redes sociais, álbuns e telas.'
-      : 'A IA trabalha na resolução total: detalhe máximo para impressão grande, mas cerca de 4× mais lenta.'
+  $('quality-hint').textContent = QUALITY_HINT[settings.quality] + (settings.outScale === 2 && settings.quality === 'turbo' ? ' No 2× maior, Turbo e Rápida são iguais.' : '')
+}
+
+const QUALITY_HINT: Record<Quality, string> = {
+  turbo: 'A IA trabalha com 1/4 da resolução e a foto volta no tamanho original: a mais rápida. Ótima para Instagram, sites e celular.',
+  fast: 'A IA trabalha na metade da resolução: cerca de 4× mais lenta que a Turbo, com mais detalhe fino.',
+  max: 'A IA trabalha na resolução total: detalhe máximo para impressão grande, mas cerca de 16× mais lenta que a Turbo.',
+}
+
+/** "IA: 6 pedaços em 3,1 s (1500×1000) · motor próprio fp16" */
+function statsText(st: Stats) {
+  const eng = st.engine === 'gpu' ? 'motor próprio' : st.engine === 'ort' ? 'motor ONNX' : 'processador'
+  return `IA: ${plural(st.tiles, 'pedaço', 'pedaços')} em ${(st.aiMs / 1000).toFixed(1)} s (${st.aiW}×${st.aiH}) · ${eng} ${st.precision}`
 }
 
 function addFiles(list: FileList | null) {
@@ -306,7 +321,8 @@ async function runTest(next: boolean) {
     const n = toDo().length || items.length
     info.textContent =
       `${(r.ms / 1000).toFixed(1)} s nesta foto (${r.width}×${r.height}${r.capped ? ', limitada pela memória' : ''}). ` +
-      (n > 1 ? `Estimativa para ${n} fotos parecidas: ~${fmtTime(r.ms * n)}.` : '')
+      (n > 1 ? `Estimativa para ${n} fotos parecidas: ~${fmtTime(r.ms * n)}. ` : '') +
+      statsText(r.stats)
   } catch (err) {
     info.textContent = `Não deu certo: ${(err as Error).message}`
   } finally {
@@ -342,6 +358,7 @@ async function runBatch() {
   stopRequested = false
   $('final').hidden = true
   $('errors').replaceChildren()
+  $('p-last').textContent = ''
   $('progress').hidden = false
   $('pause').textContent = 'Pausar'
   refresh()
@@ -386,6 +403,7 @@ async function runBatch() {
       saveDone()
       ok++
       workMs += r.ms
+      $('p-last').textContent = `Última: ${(r.ms / 1000).toFixed(1)} s no total · ${statsText(r.stats)}`
     } catch (err) {
       const e = err as Error & { cancelled?: boolean }
       if (e.cancelled) break
@@ -565,7 +583,7 @@ async function pumpTether() {
         live.after = URL.createObjectURL(r.blob)
         showLive('after')
       }
-      tLog(`${job.file.name}: Ultra HD pronto em ${(r.ms / 1000).toFixed(1)} s`)
+      tLog(`${job.file.name}: Ultra HD pronto em ${(r.ms / 1000).toFixed(1)} s (${statsText(r.stats)})`)
     } catch (err) {
       tFailed++
       setThumb(job.fig, 'error', `erro: ${job.file.name}`)
@@ -777,7 +795,7 @@ for (const seg of document.querySelectorAll<HTMLElement>('.seg')) {
     }
     if (running) return
     if (name === 'outScale') settings.outScale = v === '2' ? 2 : 1
-    if (name === 'quality') settings.quality = v === 'max' ? 'max' : 'fast'
+    if (name === 'quality') settings.quality = v === 'max' || v === 'fast' ? v : 'turbo'
     if (name === 'denoise') settings.denoise = Number(v)
     store.set(K_SETTINGS, settings)
     refresh()

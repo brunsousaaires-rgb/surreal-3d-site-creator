@@ -162,8 +162,9 @@
         <div class="field">
           <span class="label">Velocidade</span>
           <div class="seg" data-name="quality">
+            <button type="button" data-v="turbo">Turbo</button>
             <button type="button" data-v="fast">Rápida</button>
-            <button type="button" data-v="max">Máxima qualidade</button>
+            <button type="button" data-v="max">Máxima</button>
           </div>
           <p class="hint" id="quality-hint"></p>
         </div>
@@ -220,6 +221,7 @@
           <div class="stats"><span id="p-count"></span><span id="p-eta"></span></div>
           <div class="bar thin"><div id="bar-one"></div></div>
           <p id="p-current" class="hint"></p>
+          <p id="p-last" class="hint"></p>
           <div class="row">
             <button id="pause" class="btn small" type="button">Pausar</button>
             <button id="stop" class="btn small danger" type="button">Parar</button>

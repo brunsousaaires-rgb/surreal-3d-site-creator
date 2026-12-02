@@ -14,12 +14,14 @@ com WebGPU (Android 12+, Windows, Mac, ChromeOS).
    100 por vez).
 3. **Ajustes**:
    - *Tamanho final*: **Original** (mesmo tamanho, só mais nítida) ou **2× maior**.
-   - *Velocidade*: **Rápida** (a IA trabalha na metade da resolução, ~4× mais rápido) ou
-     **Máxima qualidade** (resolução total).
+   - *Velocidade*: **Turbo** (a IA trabalha com 1/4 da resolução de cada lado: a mais rápida,
+     ótima para Instagram, sites e tela de celular), **Rápida** (metade da resolução, ~4× mais
+     lenta que a Turbo, mais detalhe fino) ou **Máxima** (resolução total, ~16× mais lenta que a
+     Turbo, para impressão grande).
    - *Pele e ruído*: **Natural** (preserva textura), **Equilibrado** ou **Lisa** (limpa ruído com força).
    - *Força do efeito*: quanto do resultado da IA entra por cima da foto original.
-4. **Testar em uma foto**: mostra antes/depois (arraste para comparar, *Ver em 100%* para zoom) e
-   estima o tempo do lote inteiro.
+4. **Testar em uma foto**: mostra antes/depois (arraste para comparar, *Ver em 100%* para zoom),
+   estima o tempo do lote inteiro e mostra quanto disso foi a IA (pedaços, resolução e motor).
 5. **Processar**: cada foto pronta é salva em **Downloads** como `nome_UltraHD.jpg`, com os
    metadados (data, câmera, GPS) copiados da original. Na primeira vez o Chrome pergunta se pode
    baixar vários arquivos: toque em **Permitir**.
@@ -95,13 +97,25 @@ num Galaxy de verdade**: se algo falhar, copie o diagnóstico.
   [`scripts/build_model.py`](scripts/build_model.py) sem precisar de PyTorch.
   O ajuste *Pele e ruído* mistura os pesos das versões com e sem remoção de ruído
   (`x4v3` × `wdn-x4v3`), como o `--denoise_strength` do projeto original.
-- **Execução**: [onnxruntime-web](https://onnxruntime.ai/) com WebGPU dentro de um Web Worker.
-  Se a GPU aceitar `shader-f16`, o app compara fp16 com fp32 numa amostra e usa fp16 (≈2× mais
-  rápido) só se o resultado bater. Sem WebGPU, cai para a CPU (WASM), que funciona mas é lenta.
+- **Execução**: dois motores em WebGPU dentro de um Web Worker, e o app fica com o mais rápido
+  **neste aparelho**:
+  - **motor próprio** ([`src/gpu-engine.ts`](src/gpu-engine.ts)): a rede escrita direto em WGSL.
+    A foto entra como RGBA, as 34 convoluções trocam dados em fp16 sem conversões de layout, e o
+    PixelShuffle, o atalho, o limite 0..1, a média k×k e a volta para RGBA saem num passo só. A
+    saída tem 12× menos bytes que a do onnxruntime e não passa por laços em JavaScript. Os blocos
+    são de 512 px e cortados no tamanho exato na borda da foto. Enquanto um bloco é colado no
+    canvas, a GPU já calcula o próximo.
+  - **[onnxruntime-web](https://onnxruntime.ai/)** com os grafos ONNX (blocos de 320 px).
+
+  Na primeira vez (até ~1 min), o app mede os dois numa amostra. No motor próprio ele testa
+  6 formatos de convolução (quantos pixels e canais cada thread calcula) e fp16/fp32, e só aceita
+  um resultado que bata com a referência fp32 do onnxruntime (diferença < 0,03). A escolha fica
+  guardada e é refeita quando o Chrome atualiza. Sem WebGPU, cai para a CPU (WASM), que funciona
+  mas é lenta.
 - **Pipeline por foto**: decodifica (com a rotação do EXIF) → reduz para a resolução de trabalho
-  da IA → processa em blocos de 320 px com margem de 16 px (sem emendas) → o modelo aumenta 4× e
-  o próprio grafo faz a média k×k até o tamanho final → mistura com a original pela *Força* →
-  JPEG 95% → copia o EXIF (Orientation = 1, dimensões atualizadas).
+  da IA → processa em blocos com margem de 16 px (sem emendas) → o modelo aumenta 4× e faz a
+  média k×k até o tamanho final → mistura com a original pela *Força* → JPEG 95% → copia o EXIF
+  (Orientation = 1, dimensões atualizadas).
 - Limite de 64 megapixels na foto final para não estourar a memória do celular.
 
 ## Desenvolvimento
