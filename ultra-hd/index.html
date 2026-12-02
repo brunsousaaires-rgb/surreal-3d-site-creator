@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c0c0f" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Ultra HD — deixa suas fotos mais nítidas com IA, em lote, direto no celular. Nenhuma foto sai do aparelho." />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%icons/icon.svg" />
+    <link rel="apple-touch-icon" href="%BASE_URL%icons/icon-192.png" />
+    <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
+    <title>Ultra HD · Fotos em lote</title>
+  </head>
+  <body>
+    <main class="app">
+      <header class="top">
+        <div class="brand">
+          <img src="%BASE_URL%icons/icon.svg" alt="" width="44" height="44" />
+          <div>
+            <h1>Ultra HD</h1>
+            <p>Nitidez com IA, em lote, no seu celular</p>
+          </div>
+        </div>
+        <div id="engine" class="engine" data-state="loading" role="status">
+          <span class="dot"></span><span id="engine-text">Preparando a IA…</span>
+        </div>
+      </header>
+
+      <section class="card">
+        <h2><span class="num">1</span>Fotos</h2>
+        <label class="btn primary big" for="pick" id="pick-label">Adicionar fotos</label>
+        <input type="file" id="pick" accept="image/*" multiple hidden />
+        <div id="summary" class="summary" hidden>
+          <div><strong id="count"></strong> <span id="size" class="muted"></span></div>
+          <button id="clear" class="link" type="button">Limpar</button>
+        </div>
+        <label class="check" id="skip-row" hidden>
+          <input type="checkbox" id="skip-done" checked />
+          <span>Pular <b id="done-count"></b> que já foram processadas antes</span>
+        </label>
+        <p class="hint">Pode adicionar em várias levas: a galeria do Android costuma deixar escolher até 100 fotos por vez.</p>
+      </section>
+
+      <section class="card">
+        <h2><span class="num">2</span>Ajustes</h2>
+        <div class="field">
+          <span class="label">Tamanho final</span>
+          <div class="seg" data-name="outScale">
+            <button type="button" data-v="1">Original</button>
+            <button type="button" data-v="2">2× maior</button>
+          </div>
+        </div>
+        <div class="field">
+          <span class="label">Velocidade</span>
+          <div class="seg" data-name="quality">
+            <button type="button" data-v="fast">Rápida</button>
+            <button type="button" data-v="max">Máxima qualidade</button>
+          </div>
+          <p class="hint" id="quality-hint"></p>
+        </div>
+        <div class="field">
+          <span class="label">Pele e ruído</span>
+          <div class="seg" data-name="denoise">
+            <button type="button" data-v="0.2">Natural</button>
+            <button type="button" data-v="0.5">Equilibrado</button>
+            <button type="button" data-v="1">Lisa</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="intensity">Força do efeito <output id="intensity-out"></output></label>
+          <input type="range" id="intensity" min="20" max="100" step="5" />
+        </div>
+        <button id="test" class="btn" type="button" disabled>Testar em uma foto</button>
+
+        <div id="preview" class="preview" hidden>
+          <div class="compare-frame">
+            <div class="compare-wrap" id="compare-wrap">
+              <div class="compare" id="compare">
+                <img id="before" alt="Antes" />
+                <img id="after" alt="Depois" />
+                <div class="divider"></div>
+              </div>
+            </div>
+            <span class="tag l">Antes</span><span class="tag r">Depois</span>
+          </div>
+          <input type="range" id="split" min="0" max="100" value="50" aria-label="Comparar antes e depois" />
+          <div class="row">
+            <button id="zoom" class="btn small" type="button">Ver em 100%</button>
+            <button id="test-next" class="btn small" type="button">Outra foto</button>
+            <button id="save-test" class="btn small" type="button">Salvar esta</button>
+          </div>
+        </div>
+        <p id="test-info" class="hint" hidden></p>
+      </section>
+
+      <section class="card">
+        <h2><span class="num">3</span>Processar</h2>
+        <div id="dest-row" class="dest" hidden>
+          <button id="pick-dir" class="btn small" type="button">Escolher pasta</button>
+          <span id="dir-name" class="muted">ou deixe em Downloads</span>
+        </div>
+        <p class="hint" id="dest-hint">
+          As fotos prontas vão para a pasta <b>Downloads</b> com o final <b>_UltraHD</b>. Na primeira vez o Chrome pergunta se pode baixar
+          vários arquivos: toque em <b>Permitir</b>.
+        </p>
+        <button id="run" class="btn primary big" type="button" disabled>Processar fotos</button>
+        <div id="progress" class="progress" hidden>
+          <div class="bar"><div id="bar-all"></div></div>
+          <div class="stats"><span id="p-count"></span><span id="p-eta"></span></div>
+          <div class="bar thin"><div id="bar-one"></div></div>
+          <p id="p-current" class="hint"></p>
+          <div class="row">
+            <button id="pause" class="btn small" type="button">Pausar</button>
+            <button id="stop" class="btn small danger" type="button">Parar</button>
+          </div>
+        </div>
+        <p id="final" class="final" hidden></p>
+        <ul id="errors" class="errors"></ul>
+        <div class="tips">
+          <b>Lotes grandes:</b> deixe o celular <b>no carregador</b> e o Chrome aberto nesta tela (ela fica acesa sozinha). Se você trocar de
+          app, o Android pode pausar. Se fechar sem querer, é só adicionar as fotos de novo: as que já ficaram prontas são puladas.
+        </div>
+      </section>
+
+      <footer>
+        IA de código aberto (Real-ESRGAN) rodando no seu aparelho. <b>Nenhuma foto é enviada para a internet.</b>
+        <span id="build" class="muted"></span>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

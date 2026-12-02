@@ -6,6 +6,7 @@ const EXTERNAL = 'ninar-ai-v1' // modelo de IA e WASM (baixados uma vez)
 const KEEP = [SHELL, ASSETS, EXTERNAL]
 // Funciona na raiz do domínio ou num subcaminho (ex.: GitHub Pages).
 const BASE = new URL('./', self.location).pathname
+const OTHER_APPS = ['ultra-hd/']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -29,6 +30,8 @@ self.addEventListener('fetch', (event) => {
   const req = event.request
   if (req.method !== 'GET') return
   const url = new URL(req.url)
+  // Outros apps publicados no mesmo site (ex.: ultra-hd/) têm o próprio service worker.
+  if (url.origin === location.origin && OTHER_APPS.some((p) => url.pathname.startsWith(BASE + p))) return
 
   // Navegação: rede primeiro (pega atualizações), cache se offline.
   if (req.mode === 'navigate') {

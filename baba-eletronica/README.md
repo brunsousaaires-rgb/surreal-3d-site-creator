@@ -76,7 +76,7 @@ EXPECT=none FAKE_AUDIO=silencio.wav node scripts/e2e-cry.mjs
 
 ## Deploy
 
-**GitHub Pages (automático):** o workflow `.github/workflows/ninar-pages.yml` compila com `BASE_PATH=/<repositório>/` e publica na branch `gh-pages` a cada push na `main` que altere `baba-eletronica/`. Endereço: `https://<usuário>.github.io/<repositório>/`. Como o Pages não permite cabeçalhos próprios, a CSP vai embutida no HTML.
+**GitHub Pages (automático):** o workflow `.github/workflows/pages.yml` compila com `BASE_PATH=/<repositório>/` e publica na branch `gh-pages` a cada push na `main` que altere `baba-eletronica/` (junto com o Ultra HD, em `/ultra-hd/`). Endereço: `https://<usuário>.github.io/<repositório>/`. Como o Pages não permite cabeçalhos próprios, a CSP vai embutida no HTML.
 
 **Vercel (alternativa):** projeto com **Root Directory = `baba-eletronica`** (framework Vite); `vercel.json` adiciona os cabeçalhos de segurança. Não precisa de variáveis de ambiente nem de backend.
 
