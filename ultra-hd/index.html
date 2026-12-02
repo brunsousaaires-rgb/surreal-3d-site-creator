@@ -32,31 +32,82 @@
 
       <div class="tabs" role="tablist" aria-label="Modo">
         <button type="button" role="tab" id="tab-batch" data-tab="batch">Fotos em lote</button>
-        <button type="button" role="tab" id="tab-tether" data-tab="tether">Câmera no cabo</button>
+        <button type="button" role="tab" id="tab-tether" data-tab="tether">Câmera</button>
       </div>
 
       <section class="card" data-mode="tether">
-        <h2><span class="num">1</span>Câmera no cabo</h2>
-        <p id="usb-missing" class="warn" hidden>
-          Este navegador não acessa USB. Use o <b>Chrome</b> no Android (ou Chrome/Edge no computador).
-        </p>
-        <details id="howto" class="howto">
-          <summary>Como preparar a Sony ZV-E10</summary>
-          <ol>
-            <li>
-              Na câmera: <b>MENU → Rede → Função PC Remoto</b> → <b>PC Remoto: Ligado</b>, conexão por <b>USB</b> e destino de
-              salvamento <b>PC+Câmera</b> (assim a foto também fica no cartão).
-            </li>
-            <li>Desligue a <b>Conexão com smartphone</b> da câmera: com ela ligada, o PC Remoto não funciona.</li>
-            <li>Formato <b>JPEG</b> ou <b>RAW+JPEG</b>. O RAW é salvo como veio; o Ultra HD melhora o JPEG.</li>
-            <li>
-              Ligue a câmera no celular com cabo <b>USB-C ↔ USB-C</b> (ou adaptador OTG). Se o Android perguntar qual app abrir,
-              cancele.
-            </li>
-            <li>Dica: <b>Fornecimento de energia USB: Desligado</b> na câmera, para ela não gastar a bateria do celular.</li>
-          </ol>
-          <p class="hint">Os nomes do menu podem variar um pouco conforme o idioma e o firmware da câmera.</p>
-        </details>
+        <h2><span class="num">1</span>Câmera Sony</h2>
+        <div class="field">
+          <span class="label">Conexão</span>
+          <div class="seg" data-name="link" role="group" aria-label="Conexão com a câmera">
+            <button type="button" data-v="usb">Cabo USB</button>
+            <button type="button" data-v="wifi">Wi-Fi</button>
+          </div>
+        </div>
+
+        <div data-link="usb">
+          <p id="usb-missing" class="warn" hidden>
+            Este navegador não acessa USB. Use o <b>Chrome</b> no Android (ou Chrome/Edge no computador).
+          </p>
+          <details id="howto" class="howto">
+            <summary>Como preparar a Sony ZV-E10 (cabo)</summary>
+            <ol>
+              <li>
+                Na câmera: <b>MENU → Rede → Função PC Remoto</b> → <b>PC Remoto: Ligado</b>, conexão por <b>USB</b> e destino de
+                salvamento <b>PC+Câmera</b> (assim a foto também fica no cartão).
+              </li>
+              <li>Desligue a <b>Conexão com smartphone</b> da câmera: com ela ligada, o PC Remoto não funciona.</li>
+              <li>Formato <b>JPEG</b> ou <b>RAW+JPEG</b>. O RAW é salvo como veio; o Ultra HD melhora o JPEG.</li>
+              <li>
+                Ligue a câmera no celular com cabo <b>USB-C ↔ USB-C</b> (ou adaptador OTG). Se o Android perguntar qual app abrir,
+                cancele.
+              </li>
+              <li>Dica: <b>Fornecimento de energia USB: Desligado</b> na câmera, para ela não gastar a bateria do celular.</li>
+            </ol>
+            <p class="hint">Os nomes do menu podem variar um pouco conforme o idioma e o firmware da câmera.</p>
+          </details>
+        </div>
+
+        <div data-link="wifi">
+          <div id="ponte" class="ponte" data-state="checking" role="status">
+            <p id="ponte-text">Procurando o app Ponte…</p>
+            <div class="row">
+              <a id="ponte-open" class="btn small" href="#">Abrir a Ponte</a>
+              <a id="ponte-get" class="btn small" href="ponte/ultrahd-ponte.apk" download="ultrahd-ponte.apk">Baixar a Ponte (APK)</a>
+            </div>
+          </div>
+          <details id="howto-wifi" class="howto">
+            <summary>Como preparar o Wi-Fi (ZV-E10)</summary>
+            <ol>
+              <li>
+                <b>Instale a Ponte</b> (só uma vez): toque em <b>Baixar a Ponte</b>, abra o arquivo e permita que o Chrome instale apps.
+                É um app pequeno que só repassa os dados entre a câmera e esta página: sozinho, o navegador não consegue falar com a
+                câmera pelo Wi-Fi.
+              </li>
+              <li>
+                Na câmera: <b>MENU → Rede → Função PC Remoto</b> → <b>PC Remoto: Ligado</b>, método de conexão <b>Wi-Fi Direct</b> e
+                destino de salvamento <b>PC+Câmera</b>. Desligue a <b>Conexão com smartphone</b>.
+              </li>
+              <li>
+                Em <b>Função PC Remoto → Info. Wi-Fi Direct</b> a câmera mostra a rede (<b>DIRECT-…</b>) e a senha. Conecte o celular
+                nessa rede. Se o Android avisar que ela não tem internet, escolha <b>manter a conexão</b>.
+              </li>
+              <li>
+                Volte aqui, toque em <b>Abrir a Ponte</b> e depois em <b>Conectar câmera</b>. Na primeira vez o Chrome pergunta se
+                pode acessar outros apps/aparelhos: toque em <b>Permitir</b>.
+              </li>
+              <li>Prefira <b>JPEG</b>: pelo Wi-Fi um RAW leva vários segundos para chegar.</li>
+            </ol>
+            <p class="hint">
+              Também dá para usar a câmera no <b>roteador do celular</b> ou no Wi-Fi de casa (método <b>Ponto de acesso</b>). Na
+              primeira vez, escolha <b>Pareamento</b> na Função PC Remoto da câmera, toque em Conectar aqui e confirme na câmera.
+            </p>
+            <label class="ipfield">IP da câmera <span class="muted">(opcional; normalmente ela é achada sozinha)</span>
+              <input id="t-ip" type="text" inputmode="decimal" autocomplete="off" placeholder="automático" />
+            </label>
+          </details>
+        </div>
+
         <label class="check"><input type="checkbox" id="t-auto" checked /><span>Aplicar Ultra HD automaticamente</span></label>
         <label class="check"><input type="checkbox" id="t-orig" checked /><span>Salvar também a foto original</span></label>
         <button id="t-connect" class="btn primary big" type="button">Conectar câmera</button>

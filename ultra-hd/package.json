@@ -8,7 +8,8 @@
     "build": "tsc && vite build",
     "typecheck": "tsc",
     "lint": "oxlint src",
-    "test": "node scripts/test-ptp.ts",
+    "test": "node scripts/test-ptp.ts && node scripts/test-ptpip.ts",
+    "test:ponte": "node scripts/test-ponte.ts",
     "preview": "vite preview"
   },
   "dependencies": {

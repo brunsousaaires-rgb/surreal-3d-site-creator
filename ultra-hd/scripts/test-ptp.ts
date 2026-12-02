@@ -2,7 +2,7 @@
 // Rode com: npm test
 
 import assert from 'node:assert/strict'
-import { findSonyProp, SONY, SonyTether, type CapturedPhoto } from '../src/ptp.ts'
+import { findSonyProp, PtpUsb, SONY, SonyTether, type CapturedPhoto } from '../src/ptp.ts'
 import { FakeZvE10, propList } from './fake-zve10.ts'
 
 // ---------- testes ----------
@@ -13,7 +13,7 @@ assert.equal(findSonyProp(propList(0x8000), 0xd2ff)?.value, 42, 'continua lendo 
 
 const cam = new FakeZvE10()
 const logs: string[] = []
-const tether = new SonyTether(cam as unknown as USBDevice, (m) => logs.push(m))
+const tether = new SonyTether(new PtpUsb(cam as unknown as USBDevice, (m) => logs.push(m)))
 tether.pollMs = 50
 const info = await tether.connect()
 assert.equal(info.model, 'ZV-E10')

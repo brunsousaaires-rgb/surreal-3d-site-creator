@@ -1,6 +1,8 @@
 import './style.css'
 import { DEFAULT_SETTINGS, type FromWorker, type Precision, type Settings, type ToWorker } from './protocol'
-import { FORMAT_JPEG, PtpError, SONY, SonyTether, type CapturedPhoto } from './ptp'
+import { ponteInfo, ponteScan, ponteTcp } from './ponte'
+import { FORMAT_JPEG, PtpError, PtpUsb, SONY, SonyTether, type CapturedPhoto, type PtpTransport } from './ptp'
+import { newGuid, PtpIp } from './ptpip'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -29,6 +31,9 @@ const K_DONE = 'uhd-done-v1'
 const K_PRECISION = 'uhd-precision-v1'
 const K_MODE = 'uhd-mode-v1'
 const K_TETHER = 'uhd-tether-v1'
+const K_LINK = 'uhd-link-v1'
+const K_GUID = 'uhd-ptpip-guid-v1'
+const K_CAMERA_IP = 'uhd-camera-ip-v1'
 
 let settings: Settings = { ...DEFAULT_SETTINGS, ...store.get<Partial<Settings>>(K_SETTINGS, {}) }
 const doneKeys = new Set<string>(store.get<string[]>(K_DONE, []))
@@ -183,20 +188,22 @@ function refresh() {
   for (const t of document.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
     t.setAttribute('aria-selected', String(t.dataset.tab === mode))
   }
+  document.body.dataset.link = link
   const tc = $<HTMLButtonElement>('t-connect')
-  tc.textContent = tetherWanted ? 'Desconectar câmera' : 'Conectar câmera'
+  tc.textContent = tetherLive ? 'Desconectar câmera' : tetherWanted ? 'Parar de tentar' : 'Conectar câmera'
   tc.classList.toggle('primary', !tetherWanted)
-  tc.disabled = !('usb' in navigator) || running
+  tc.disabled = running || (link === 'usb' && !('usb' in navigator))
   $('t-dest').innerHTML = dirHandle
     ? `As fotos vão para a pasta <b>${dirHandle.name.replace(/[<&]/g, '')}</b>: a original com o nome da câmera e a melhorada com o final <b>_UltraHD</b>.`
     : 'As fotos vão para <b>Downloads</b>: a original com o nome da câmera e a melhorada com o final <b>_UltraHD</b>.'
 
   for (const seg of document.querySelectorAll<HTMLElement>('.seg')) {
-    const name = seg.dataset.name as 'outScale' | 'quality' | 'denoise'
+    const name = seg.dataset.name
+    const value = name === 'link' ? link : String(settings[name as 'outScale' | 'quality' | 'denoise'])
     for (const b of seg.querySelectorAll<HTMLButtonElement>('button')) {
-      b.setAttribute('aria-pressed', String(String(settings[name]) === b.dataset.v))
+      b.setAttribute('aria-pressed', String(value === b.dataset.v))
     }
-    seg.setAttribute('aria-disabled', String(running))
+    seg.setAttribute('aria-disabled', String(name === 'link' ? tetherWanted : running))
   }
   $<HTMLInputElement>('intensity').disabled = running
   $<HTMLInputElement>('intensity').value = String(Math.round(settings.intensity * 100))
@@ -406,12 +413,15 @@ async function runBatch() {
   refresh()
 }
 
-// ---------- câmera no cabo (captura vinculada) ----------
+// ---------- câmera (captura vinculada, pelo cabo ou pelo Wi-Fi) ----------
 
 let mode: 'batch' | 'tether' = store.get<'batch' | 'tether'>(K_MODE, 'batch') === 'tether' ? 'tether' : 'batch'
+let link: 'usb' | 'wifi' = store.get<string>(K_LINK, 'usb') === 'wifi' ? 'wifi' : 'usb'
 let tether: SonyTether | null = null
 let tetherWanted = false
 let tetherConnecting = false
+let tetherLive = false
+let wifiTimer: ReturnType<typeof setTimeout> | null = null
 const tetherPrefs = { auto: true, orig: true, ...store.get<{ auto?: boolean; orig?: boolean }>(K_TETHER, {}) }
 const tlog: string[] = []
 let tReceived = 0
@@ -568,9 +578,10 @@ async function pumpTether() {
   tCounts()
 }
 
-function friendlyUsbError(err: unknown): string {
+function friendlyError(err: unknown, wifi: boolean): string {
   const e = err as Error
   if (e instanceof PtpError) return e.message
+  if (wifi) return `A conexão Wi-Fi com a câmera caiu (${e?.message || e}).`
   const msg = `${e?.name ?? ''} ${e?.message ?? ''}`
   if (/claim/i.test(msg)) {
     return 'Outro app está usando a câmera. Feche o app que abriu ao conectar (galeria, câmera, arquivos), tire e ponha o cabo de novo.'
@@ -579,30 +590,109 @@ function friendlyUsbError(err: unknown): string {
   return `A conexão com a câmera caiu (${e?.message || e}).`
 }
 
+// ---------- Wi-Fi: app Ponte ----------
+
+/** Identidade fixa deste celular para a câmera (assim o pareamento vale para sempre). */
+function cameraGuid(): Uint8Array {
+  let h = store.get<string>(K_GUID, '')
+  if (!/^[0-9a-f]{32}$/.test(h)) {
+    h = [...newGuid()].map((b) => b.toString(16).padStart(2, '0')).join('')
+    store.set(K_GUID, h)
+  }
+  return Uint8Array.from(h.match(/../g)!.map((x) => parseInt(x, 16)))
+}
+
+const apkUrl = new URL(`${import.meta.env.BASE_URL}ponte/ultrahd-ponte.apk`, location.origin).href
+$<HTMLAnchorElement>('ponte-open').href =
+  `intent://start#Intent;scheme=ultrahd-ponte;package=io.github.ultrahd.ponte;S.browser_fallback_url=${encodeURIComponent(apkUrl)};end`
+
+let checkingPonte = false
+async function checkPonte() {
+  if (link !== 'wifi' || mode !== 'tether' || checkingPonte) return
+  checkingPonte = true
+  const info = await ponteInfo()
+  checkingPonte = false
+  const box = $('ponte')
+  if (info) {
+    const nets = (info.networks ?? []).filter((n) => !n.address.startsWith('127.'))
+    box.dataset.state = 'ok'
+    $('ponte-text').textContent =
+      `Ponte ligada (versão ${info.versionName})` +
+      (nets.length ? ` · celular na rede ${nets.map((n) => n.address).join(', ')}` : ' · o celular não está em nenhum Wi-Fi')
+  } else {
+    box.dataset.state = 'missing'
+    $('ponte-text').innerHTML =
+      'A <b>Ponte</b> não está ligada. Se já instalou, toque em <b>Abrir a Ponte</b>; se ainda não, baixe e instale (só uma vez). ' +
+      'Se o Chrome perguntar sobre acessar outros apps ou aparelhos, toque em <b>Permitir</b>.'
+  }
+}
+
+async function wifiTransport(): Promise<PtpTransport> {
+  tStatus('connecting', 'Procurando a Ponte…')
+  if (!(await ponteInfo())) {
+    void checkPonte()
+    throw new PtpError('A Ponte não está ligada neste celular. Toque em Abrir a Ponte (ou instale) e o app tenta de novo sozinho.')
+  }
+  void checkPonte()
+  tStatus('connecting', 'Procurando a câmera no Wi-Fi…')
+  const manual = $<HTMLInputElement>('t-ip').value.trim()
+  const hosts = await ponteScan([manual, store.get<string>(K_CAMERA_IP, ''), '192.168.122.1'])
+  if (!hosts.length) {
+    throw new PtpError(
+      'Não achei a câmera no Wi-Fi. Confira se o celular está conectado na rede da câmera (DIRECT-…) e se o PC Remoto está ligado no modo Wi-Fi.',
+    )
+  }
+  const host = hosts[0]
+  store.set(K_CAMERA_IP, host)
+  tLog(`Câmera no Wi-Fi em ${host}`)
+  tStatus('connecting', `Conectando à câmera (${host})…`)
+  return new PtpIp(() => ponteTcp(host), { guid: cameraGuid(), name: 'Ultra HD' }, tLog)
+}
+
+function scheduleWifiRetry(attempt: number) {
+  if (wifiTimer) clearTimeout(wifiTimer)
+  wifiTimer = setTimeout(
+    () => {
+      wifiTimer = null
+      if (tetherWanted && !tether && !tetherConnecting && link === 'wifi') void tetherConnect(undefined, attempt + 1)
+    },
+    Math.min(3000 + attempt * 1500, 10000),
+  )
+}
+
+// ---------- conectar / desconectar ----------
+
 async function tetherConnect(device?: USBDevice, attempt = 0) {
-  if (!('usb' in navigator) || tetherConnecting || tether) return
-  const auto = !!device
+  if (tetherConnecting || tether) return
+  const wifi = link === 'wifi'
+  if (!wifi && !('usb' in navigator)) return
+  const auto = !!device || attempt > 0
   tetherConnecting = true
-  try {
-    if (!device) {
+  if (!wifi && !device) {
+    try {
       device = await navigator.usb.requestDevice({ filters: [{ classCode: 6 }, { vendorId: SONY.vendorId }] })
+    } catch {
+      tetherConnecting = false
+      return // fechou a lista sem escolher
     }
-  } catch {
-    tetherConnecting = false
-    return // fechou a lista sem escolher
   }
   tetherWanted = true
   refresh()
-  tStatus('connecting', 'Conectando à câmera…')
-  const t = new SonyTether(device, tLog)
-  tether = t
+  tStatus('connecting', wifi ? 'Conectando pelo Wi-Fi…' : 'Conectando à câmera…')
+  let t: SonyTether | null = null
   let failed = false
   try {
+    const transport = wifi ? await wifiTransport() : new PtpUsb(device!, tLog)
+    if (!tetherWanted) return // desistiu enquanto procurava
+    t = new SonyTether(transport)
+    tether = t
     const info = await t.connect()
     tetherConnecting = false
-    tStatus('on', `${info.model} conectada · tire fotos na câmera`)
+    tetherLive = true
+    refresh()
+    tStatus('on', `${info.model} conectada${wifi ? ' pelo Wi-Fi' : ''} · tire fotos na câmera`)
     $('t-live').hidden = false
-    ;($('howto') as HTMLDetailsElement).open = false
+    ;($(wifi ? 'howto-wifi' : 'howto') as HTMLDetailsElement).open = false
     $('t-status').scrollIntoView({ block: 'start', behavior: 'smooth' })
     showLive(live.after ? 'after' : 'before')
     tCounts()
@@ -611,13 +701,15 @@ async function tetherConnect(device?: USBDevice, attempt = 0) {
       if (!tBusy) $('t-bar').style.width = `${(got / total) * 100}%`
     })
   } catch (err) {
-    // Se a conexão já tinha sido fechada (cabo saiu), não é erro: é só esperar reconectar.
-    if (!t.ptp.closed) {
+    // Se a conexão já tinha sido fechada por nós (cabo saiu, Desconectar), não é erro.
+    if (!t || !t.ptp.closed) {
       failed = true
       tLog(`Erro: ${(err as Error)?.name ?? ''} ${(err as Error)?.message ?? err}`)
-      if (tetherWanted) tStatus('error', friendlyUsbError(err))
-      // Erro de protocolo (modo errado, câmera não Sony) não adianta repetir; erro de USB às vezes sim.
-      if (tetherWanted && !(err instanceof PtpError) && attempt < 2) {
+      if (tetherWanted) tStatus('error', friendlyError(err, wifi) + (wifi ? ' Tentando de novo…' : ''))
+      if (tetherWanted && wifi) {
+        scheduleWifiRetry(attempt) // no Wi-Fi não há aviso de "câmera voltou": tenta de tempos em tempos
+      } else if (tetherWanted && !(err instanceof PtpError) && attempt < 2) {
+        // Erro de protocolo (modo errado, câmera não Sony) não adianta repetir; erro de USB às vezes sim.
         const d = device
         setTimeout(() => tetherWanted && void tetherConnect(d, attempt + 1), 3000)
       } else if (!auto) {
@@ -626,10 +718,16 @@ async function tetherConnect(device?: USBDevice, attempt = 0) {
     }
   } finally {
     tetherConnecting = false
-    if (tether === t) tether = null
-    await t.stop().catch(() => {})
+    tetherLive = false
+    if (t && tether === t) tether = null
+    await t?.stop().catch(() => {})
     if (!tetherWanted && !failed) tStatus('off', 'Câmera desconectada')
-    else if (tetherWanted && !failed) tStatus('error', 'A câmera saiu. Ligue o cabo de novo: o app reconecta sozinho.')
+    else if (tetherWanted && !failed) {
+      if (wifi) {
+        tStatus('error', 'A câmera saiu do Wi-Fi. Tentando reconectar…')
+        scheduleWifiRetry(0)
+      } else tStatus('error', 'A câmera saiu. Ligue o cabo de novo: o app reconecta sozinho.')
+    }
     await releaseAwake()
     refresh()
   }
@@ -637,6 +735,9 @@ async function tetherConnect(device?: USBDevice, attempt = 0) {
 
 async function tetherDisconnect() {
   tetherWanted = false
+  tetherLive = false
+  if (wifiTimer) clearTimeout(wifiTimer)
+  wifiTimer = null
   const t = tether
   tether = null
   await t?.stop()
@@ -663,9 +764,18 @@ $('skip-done').addEventListener('change', refresh)
 for (const seg of document.querySelectorAll<HTMLElement>('.seg')) {
   seg.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button')
-    if (!b || running) return
+    if (!b) return
     const name = seg.dataset.name
     const v = b.dataset.v!
+    if (name === 'link') {
+      if (tetherWanted) return // troca só com a câmera desconectada
+      link = v === 'wifi' ? 'wifi' : 'usb'
+      store.set(K_LINK, link)
+      refresh()
+      void checkPonte()
+      return
+    }
+    if (running) return
     if (name === 'outScale') settings.outScale = v === '2' ? 2 : 1
     if (name === 'quality') settings.quality = v === 'max' ? 'max' : 'fast'
     if (name === 'denoise') settings.denoise = Number(v)
@@ -730,6 +840,7 @@ for (const t of document.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
     mode = t.dataset.tab === 'tether' ? 'tether' : 'batch'
     store.set(K_MODE, mode)
     refresh()
+    void checkPonte()
   })
 }
 $<HTMLInputElement>('t-auto').checked = tetherPrefs.auto
@@ -762,13 +873,13 @@ $('t-copy').addEventListener('click', async () => {
 })
 if ('usb' in navigator) {
   navigator.usb.addEventListener('connect', (e) => {
-    if (tetherWanted && !tether) {
+    if (link === 'usb' && tetherWanted && !tether) {
       tLog('Câmera ligada de novo, reconectando…')
       setTimeout(() => void tetherConnect(e.device), 1500)
     }
   })
   navigator.usb.addEventListener('disconnect', (e) => {
-    if (tether && e.device === tether.ptp.device) {
+    if (tether && tether.ptp instanceof PtpUsb && e.device === tether.ptp.device) {
       tLog('Cabo desconectado ou câmera desligada.')
       void tether.stop()
     }
@@ -778,6 +889,17 @@ if ('usb' in navigator) {
 }
 $('howto').toggleAttribute('open', !store.get<boolean>('uhd-howto-seen', false))
 $('howto').addEventListener('toggle', () => store.set('uhd-howto-seen', true))
+$('howto-wifi').toggleAttribute('open', !store.get<boolean>('uhd-howto-wifi-seen', false))
+$('howto-wifi').addEventListener('toggle', () => store.set('uhd-howto-wifi-seen', true))
+$<HTMLInputElement>('t-ip').value = store.get<string>('uhd-camera-ip-manual-v1', '')
+$('t-ip').addEventListener('change', (e) => store.set('uhd-camera-ip-manual-v1', (e.target as HTMLInputElement).value.trim()))
+// Voltando da Ponte (ou de outro app), confere de novo; e de tempos em tempos enquanto ela não aparece.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void checkPonte()
+})
+setInterval(() => {
+  if (document.visibilityState === 'visible' && !tetherWanted && $('ponte').dataset.state !== 'ok') void checkPonte()
+}, 5000)
 
 window.addEventListener('beforeunload', (e) => {
   if (running || tetherOn()) e.preventDefault()
@@ -786,6 +908,7 @@ window.addEventListener('beforeunload', (e) => {
 $('build').textContent = ` · versão ${__APP_BUILD__}`
 refresh()
 startWorker()
+void checkPonte()
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {

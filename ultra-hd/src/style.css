@@ -409,7 +409,9 @@ footer b {
 }
 [hidden],
 body[data-mode='batch'] [data-mode='tether'],
-body[data-mode='tether'] [data-mode='batch'] {
+body[data-mode='tether'] [data-mode='batch'],
+body[data-link='usb'] [data-link='wifi'],
+body[data-link='wifi'] [data-link='usb'] {
   display: none !important;
 }
 
@@ -575,4 +577,45 @@ body[data-mode='tether'] [data-mode='batch'] {
   border-radius: 8px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.card > [data-link] {
+  display: grid;
+  gap: 14px;
+}
+.ponte {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+}
+.ponte p {
+  margin: 0 0 10px;
+}
+.ponte[data-state='ok'] p {
+  margin: 0;
+}
+.ponte[data-state='ok'] .row {
+  display: none;
+}
+.ponte[data-state='missing'] {
+  border-color: var(--accent);
+}
+.ponte .btn {
+  text-decoration: none;
+}
+.ipfield {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 0.9rem;
+}
+.ipfield input {
+  font: inherit;
+  color: inherit;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  max-width: 16rem;
 }

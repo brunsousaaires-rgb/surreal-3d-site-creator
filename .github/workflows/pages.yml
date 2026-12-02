@@ -1,6 +1,7 @@
 # Publica no GitHub Pages, a cada mudança na main:
 #   /<repo>/           → Ninar (baba-eletronica/)
 #   /<repo>/ultra-hd/  → Ultra HD (ultra-hd/)
+#   /<repo>/ultra-hd/ponte/ultrahd-ponte.apk → app Ponte (Wi-Fi da câmera), de ultra-hd/android/
 # Os dois saem juntos no mesmo push da branch gh-pages, para um não apagar o outro.
 name: Publicar no GitHub Pages
 
@@ -30,6 +31,10 @@ jobs:
           cache-dependency-path: |
             baba-eletronica/package-lock.json
             ultra-hd/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
 
       - name: Ninar
         working-directory: baba-eletronica
@@ -39,9 +44,24 @@ jobs:
 
       - name: Ultra HD
         working-directory: ultra-hd
-        run: npm ci && npm run lint && npm test && npm run build
+        run: npm ci && npm run lint && npm test && npm run test:ponte && npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/ultra-hd/
+
+      - name: APK da Ponte
+        working-directory: ultra-hd/android
+        # Para assinar com uma chave própria, crie os secrets PONTE_KEYSTORE_B64 (keystore em base64) e PONTE_KEYSTORE_PASS.
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          export PONTE_APP_URL="https://${owner}.github.io/${{ github.event.repository.name }}/ultra-hd/"
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ponte.keystore"
+            export PONTE_KEYSTORE="$RUNNER_TEMP/ponte.keystore" PONTE_KEYSTORE_PASS="$KEYSTORE_PASS"
+          fi
+          ./build-apk.sh
+        env:
+          KEYSTORE_B64: ${{ secrets.PONTE_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.PONTE_KEYSTORE_PASS }}
 
       - name: Montar o site
         run: |
@@ -49,6 +69,8 @@ jobs:
           cp -r baba-eletronica/dist/. site/
           mkdir site/ultra-hd
           cp -r ultra-hd/dist/. site/ultra-hd/
+          mkdir site/ultra-hd/ponte
+          cp ultra-hd/android/build/ultrahd-ponte.apk site/ultra-hd/ponte/
           touch site/.nojekyll
 
       - name: Publicar na branch gh-pages

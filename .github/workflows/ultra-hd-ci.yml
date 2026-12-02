@@ -1,0 +1,46 @@
+# Testes do Ultra HD e build do APK da Ponte em qualquer branch (a publicação fica no pages.yml, na main).
+# O APK sai como artefato da execução, para conferir antes de publicar.
+name: Ultra HD — testes e APK da Ponte
+
+on:
+  push:
+    branches-ignore: [main, gh-pages]
+    paths: ['ultra-hd/**', '.github/workflows/ultra-hd-ci.yml']
+  pull_request:
+    paths: ['ultra-hd/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ultra-hd/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Web (lint, testes, build)
+        working-directory: ultra-hd
+        run: npm ci && npm run lint && npm test && npm run test:ponte && npm run build
+
+      - name: APK da Ponte
+        working-directory: ultra-hd/android
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          export PONTE_APP_URL="https://${owner}.github.io/${{ github.event.repository.name }}/ultra-hd/"
+          ./build-apk.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ultrahd-ponte-apk
+          path: ultra-hd/android/build/ultrahd-ponte.apk
+          retention-days: 14

@@ -29,13 +29,16 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return
   const url = new URL(req.url)
   if (url.origin !== location.origin || !url.pathname.startsWith(BASE)) return
+  // O APK da Ponte vai direto para a rede (download grande e raro; não guarda).
+  if (url.pathname.startsWith(BASE + 'ponte/')) return
 
   // Navegação: rede primeiro (pega atualizações), cache se offline.
   if (req.mode === 'navigate') {
+    const isApp = url.pathname === BASE || url.pathname === BASE + 'index.html'
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && isApp) {
             const copy = res.clone()
             caches.open(SHELL).then((c) => c.put(BASE, copy))
           }

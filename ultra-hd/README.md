@@ -1,7 +1,7 @@
 # Ultra HD — nitidez com IA, em lote, no celular
 
 Web app que deixa fotos mais nítidas e limpas com IA, **uma pasta inteira de cada vez** ou
-**direto da câmera pelo cabo USB**, rodando **na GPU do próprio celular** (WebGPU no Chrome).
+**direto da câmera, pelo cabo USB ou pelo Wi-Fi**, rodando **na GPU do próprio celular** (WebGPU no Chrome).
 Nenhuma foto é enviada para a internet.
 
 Feito para rodar no Galaxy S23 (Chrome para Android), mas funciona em qualquer Chrome/Edge
@@ -27,31 +27,66 @@ com WebGPU (Android 12+, Windows, Mac, ChromeOS).
 Para lotes grandes, deixe o celular no carregador e o Chrome aberto na tela do app (ela fica acesa
 sozinha). Se a página fechar, adicione as fotos de novo: as que já ficaram prontas são puladas.
 
-## Câmera no cabo (captura vinculada)
+## Câmera (captura vinculada): cabo USB ou Wi-Fi
 
-Aba **Câmera no cabo**: liga uma câmera **Sony** em modo PC Remoto (feito para a ZV-E10) no celular pelo USB.
-Cada foto tirada na câmera chega no app em segundos, é salva e recebe o Ultra HD automaticamente.
+Aba **Câmera**: liga uma câmera **Sony** em modo PC Remoto (feito para a ZV-E10) no celular. Cada foto
+tirada na câmera chega no app em segundos, é salva e recebe o Ultra HD automaticamente.
+
+### Pelo cabo
 
 1. Na câmera: **MENU → Rede → Função PC Remoto** → **PC Remoto: Ligado**, conexão **USB**,
    destino de salvamento **PC+Câmera**. Desligue a **Conexão com smartphone**.
 2. Formato **JPEG** ou **RAW+JPEG** (o RAW é salvo como veio; o Ultra HD melhora o JPEG).
 3. Cabo **USB-C ↔ USB-C** (ou adaptador OTG). Se o Android perguntar qual app abrir, cancele.
-4. No app: **Conectar câmera** → escolha a câmera na lista do Chrome → tire fotos.
+4. No app: **Cabo USB** → **Conectar câmera** → escolha a câmera na lista do Chrome → tire fotos.
+
+### Pelo Wi-Fi (com o app Ponte)
+
+O Chrome não consegue abrir conexões de rede direto com a câmera (o Evoto e o Imaging Edge conseguem
+porque são apps instalados). Por isso o Wi-Fi usa um app Android bem pequeno, a **Ponte**
+([`android/`](android/)), que só repassa os bytes entre a câmera e a página. Todo o resto (protocolo
+da câmera, IA, salvamento) continua no Ultra HD, no Chrome.
+
+1. **Instale a Ponte** (uma vez): na aba Câmera → Wi-Fi → **Baixar a Ponte (APK)**, abra o arquivo e
+   permita que o Chrome instale apps. O APK fica em `…/ultra-hd/ponte/ultrahd-ponte.apk`.
+2. Na câmera: **MENU → Rede → Função PC Remoto** → **PC Remoto: Ligado**, método de conexão
+   **Wi-Fi Direct**, destino **PC+Câmera**. Desligue a **Conexão com smartphone**.
+3. **Função PC Remoto → Info. Wi-Fi Direct** mostra a rede (DIRECT-…) e a senha: conecte o celular
+   nela (se o Android avisar que não tem internet, mantenha a conexão).
+4. No Ultra HD: **Wi-Fi** → **Abrir a Ponte** → **Conectar câmera**. Na primeira vez o Chrome pergunta
+   se pode acessar apps/aparelhos locais: **Permitir**.
+
+Também funciona com a câmera no roteador do celular ou no Wi-Fi de casa (método **Ponto de acesso**):
+na primeira vez, **Pareamento** na câmera e confirme quando ela perguntar. O app acha a câmera sozinho
+(tenta o último IP, `192.168.122.1` e as redes do celular); dá para digitar o IP em *Como preparar o Wi-Fi*.
 
 Opções: *Aplicar Ultra HD automaticamente* e *Salvar também a foto original*. Os ajustes (tamanho,
-velocidade, pele, força) valem para as fotos que chegam. Se o cabo sair ou a câmera desligar, o app
-reconecta sozinho quando ela voltar. *Diagnóstico da conexão* mostra o passo a passo do protocolo
-(útil para relatar problemas).
+velocidade, pele, força) valem para as fotos que chegam. Se o cabo sair, a câmera desligar ou sair do
+Wi-Fi, o app reconecta sozinho quando ela voltar. *Diagnóstico da conexão* mostra o passo a passo do
+protocolo (útil para relatar problemas).
 
-Como funciona por dentro ([`src/ptp.ts`](src/ptp.ts)): PTP sobre **WebUSB**, com as extensões Sony
-do modo PC Remoto, seguindo o libgphoto2: `OpenSession` → `SDIO Connect` fases 1 e 2 →
-`GetExtDeviceInfo` (protocolo 3.00) → fase 3. Depois o app lê a lista de propriedades (`0x9209`) a
-cada 300 ms (e na hora, quando chega o evento `0xC201`); quando a `0xD215` passa de `0x8000` há foto
-nova no handle `0xFFFFC001`, baixada com `GetObjectInfo` + `GetObject`.
+### Como funciona por dentro
 
-`npm test` roda o protocolo contra uma ZV-E10 simulada ([`scripts/fake-zve10.ts`](scripts/fake-zve10.ts)),
-com transferências parciais, pacote vazio (ZLP) e RAW+JPEG. **Ainda não foi testado numa ZV-E10 de
-verdade**: se algo falhar, copie o diagnóstico.
+- [`src/ptp.ts`](src/ptp.ts): PTP com as extensões Sony do modo PC Remoto, seguindo o libgphoto2:
+  `OpenSession` → `SDIO Connect` fases 1 e 2 → `GetExtDeviceInfo` (protocolo 3.00) → fase 3. Depois
+  lê a lista de propriedades (`0x9209`) a cada 300 ms (e na hora, quando chega o evento `0xC201`);
+  quando a `0xD215` passa de `0x8000` há foto nova no handle `0xFFFFC001`, baixada com
+  `GetObjectInfo` + `GetObject`. O mesmo código serve aos dois meios:
+  - **cabo**: `PtpUsb`, PTP sobre **WebUSB**;
+  - **Wi-Fi**: `PtpIp` ([`src/ptpip.ts`](src/ptpip.ts)), **PTP/IP** na porta 15740 (conexão de
+    comandos + conexão de eventos, identidade fixa do celular para o pareamento valer sempre).
+- [`src/ponte.ts`](src/ponte.ts) conversa com a Ponte por WebSocket em `127.0.0.1:15741`:
+  `/info`, `/scan` (procura a câmera) e `/tcp` (túnel de bytes).
+- A Ponte ([`android/`](android/), Java, sem bibliotecas) só escuta no próprio celular, só aceita
+  páginas do endereço do Ultra HD e só conecta em IPs de rede local na porta 15740. Prende cada
+  conexão à rede Wi-Fi da câmera (senão o Android mandaria pelos dados móveis, já que o Wi-Fi da
+  câmera não tem internet). Fica ligada como serviço com aviso fixo enquanto você fotografa.
+
+`npm test` roda o protocolo contra uma ZV-E10 simulada pelo cabo ([`scripts/fake-zve10.ts`](scripts/fake-zve10.ts):
+transferências parciais, pacote vazio, RAW+JPEG) e pelo Wi-Fi ([`scripts/fake-zve10-wifi.ts`](scripts/fake-zve10-wifi.ts):
+dados em vários pacotes, ping, recusa sem pareamento, queda e reconexão). `npm run test:ponte` passa
+pelo código Java da Ponte de verdade (rodando no computador). **Ainda não foi testado numa ZV-E10 nem
+num Galaxy de verdade**: se algo falhar, copie o diagnóstico.
 
 ## Como funciona
 
@@ -75,9 +110,22 @@ verdade**: se algo falhar, copie o diagnóstico.
 npm install
 npm run dev        # http://localhost:5173
 npm run lint
-npm test           # protocolo da câmera contra uma ZV-E10 simulada
+npm test           # protocolo da câmera (cabo e Wi-Fi) contra uma ZV-E10 simulada
+npm run test:ponte # Wi-Fi passando pela Ponte (precisa de Java)
 npm run build      # BASE_PATH=/repo/ultra-hd/ para publicar num subcaminho
 ```
+
+APK da Ponte (precisa de JDK 17+ e do Android SDK; o GitHub Actions já tem os dois):
+
+```bash
+ANDROID_HOME=~/Android/Sdk PONTE_APP_URL=https://<usuário>.github.io/<repositório>/ultra-hd/ android/build-apk.sh
+# sai em android/build/ultrahd-ponte.apk
+```
+
+O APK é assinado com uma chave de teste que está no repositório (`android/ponte-teste.keystore`,
+senha `ultrahd-ponte`), para que cada versão nova instale por cima da anterior. Para usar uma chave só
+sua, crie os secrets `PONTE_KEYSTORE_B64` (o keystore em base64) e `PONTE_KEYSTORE_PASS` no GitHub
+(trocar de chave exige desinstalar a Ponte uma vez).
 
 Para regenerar os modelos (só se mudar a arquitetura ou os pesos):
 
@@ -93,4 +141,6 @@ Se os arquivos de `public/model` mudarem, troque a versão do cache `MODEL` em `
 
 O workflow [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) publica no GitHub Pages
 a cada push na `main` que altere `ultra-hd/`, em `https://<usuário>.github.io/<repositório>/ultra-hd/`
-(o Ninar continua na raiz).
+(o Ninar continua na raiz), junto com o APK da Ponte em `ultra-hd/ponte/ultrahd-ponte.apk`. Nas outras
+branches, [`ultra-hd-ci.yml`](../.github/workflows/ultra-hd-ci.yml) roda os testes e deixa o APK como
+artefato da execução.

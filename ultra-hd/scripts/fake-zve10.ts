@@ -1,6 +1,7 @@
 // ZV-E10 simulada para testes (sem hardware), usada por test-ptp.ts e pelo teste no navegador.
 // Comportamento USB realista: cada mensagem é uma transferência; se o tamanho for múltiplo
 // do pacote (512) vem um pacote vazio (ZLP) depois; transferIn devolve no máximo o pedido.
+// A lógica da câmera fica em handle(); o Wi-Fi (fake-zve10-wifi.ts) usa a mesma.
 // Não importa nada do app de propósito: representa a câmera de forma independente.
 
 const OP = {
@@ -117,6 +118,8 @@ export class FakeZvE10 {
   ops: number[] = []
   partialReads = 0
   zlps = 0
+  /** Quem mais quer saber dos eventos (o lado Wi-Fi). */
+  eventListeners: ((code: number, params: number[]) => void)[] = []
 
   async open() {
     this.opened = true
@@ -152,6 +155,7 @@ export class FakeZvE10 {
     if (typeof size === 'number') for (let i = 0; i < size; i++) data[i] = (i * 31 + name.length) & 0xff
     this.ram.push({ name, format, data })
     this.events.push(container(4, SONY.evObjectAdded, 0, [SONY.capturedHandle]))
+    for (const f of this.eventListeners) f(SONY.evObjectAdded, [SONY.capturedHandle])
     this.wake()
     return data
   }
@@ -162,9 +166,18 @@ export class FakeZvE10 {
     const tid = dv.getUint32(8, true)
     const params: number[] = []
     for (let o = 12; o + 4 <= buf.byteLength; o += 4) params.push(dv.getUint32(o, true))
+    const r = this.handle(code, tid, params)
+    if (r.data) this.send(container(2, code, tid, r.data))
+    this.send(container(3, r.code, tid))
+    return { status: 'ok' as const, bytesWritten: buf.byteLength }
+  }
+
+  /** Executa uma operação; devolve os dados (se houver) e o código de resposta. */
+  handle(code: number, tid: number, params: number[]): { data?: Uint8Array; code: number } {
     this.ops.push(code)
-    const ok = () => this.send(container(3, 0x2001, tid))
-    const data = (p: Uint8Array) => this.send(container(2, code, tid, p))
+    let out: Uint8Array | undefined
+    const data = (p: Uint8Array) => (out = p)
+    const reply = (rc = 0x2001) => ({ data: out, code: rc })
     switch (code) {
       case OP.GetDeviceInfo:
         data(
@@ -185,38 +198,30 @@ export class FakeZvE10 {
             .str('0123456789')
             .data,
         )
-        ok()
-        break
+        return reply()
       case OP.OpenSession:
         check(tid === 0, 'OpenSession precisa de transaction id 0')
         this.sessionOpen = true
-        ok()
-        break
+        return reply()
       case OP.SonySdioConnect:
         check(this.sessionOpen, 'sessão aberta')
         check(params[0] === (this.sdioPhase === 0 ? 1 : this.sdioPhase === 1 ? 2 : 3), 'ordem do SDIO connect')
         this.sdioPhase = params[0]
         data(new Uint8Array(8))
-        ok()
-        break
+        return reply()
       case OP.SonyGetExtDeviceInfo:
         check(this.sdioPhase === 2, 'GetExtDeviceInfo entre as fases 2 e 3')
         check(params[0] === SONY.protocol300, 'pede o protocolo 3.00')
         data(new Writer().u16(0x12c).arr16([0x5004, 0xd215, 0xd222]).arr16([0xd2c1]).data)
-        ok()
-        break
+        return reply()
       case OP.SonyGetAllExtDevicePropInfo:
         check(this.sdioPhase === 3, 'lista de propriedades só depois da fase 3')
         data(propList(this.d215))
-        ok()
-        break
+        return reply()
       case OP.GetObjectInfo: {
         check(params[0] === SONY.capturedHandle, 'handle da foto capturada')
         const o = this.ram[0]
-        if (!o) {
-          this.send(container(3, 0x2009, tid))
-          break
-        }
+        if (!o) return reply(0x2009)
         data(
           new Writer()
             .u32(0)
@@ -239,23 +244,19 @@ export class FakeZvE10 {
             .str('')
             .str('').data,
         )
-        ok()
-        break
+        return reply()
       }
       case OP.GetObject: {
         const o = this.ram.shift()!
         data(o.data)
-        ok()
-        break
+        return reply()
       }
       case OP.CloseSession:
         this.sessionOpen = false
-        ok()
-        break
+        return reply()
       default:
-        this.send(container(3, 0x2005, tid))
+        return reply(0x2005)
     }
-    return { status: 'ok' as const, bytesWritten: buf.byteLength }
   }
 
   async transferIn(ep: number, length: number) {

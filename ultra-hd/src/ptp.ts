@@ -248,14 +248,60 @@ export function findSonyProp(d: Uint8Array, code: number): { value: number | str
   return null
 }
 
-interface Response {
+export interface PtpResponse {
   code: number
   params: number[]
   data?: Uint8Array
 }
 
+export interface TransactionOptions {
+  /** A operação devolve dados (fase de dados câmera→celular). */
+  dataIn?: boolean
+  onProgress?: (got: number, total: number) => void
+}
+
+/**
+ * O que é comum a qualquer meio (cabo USB ou Wi-Fi): numeração das transações e uma
+ * operação por vez. Cada meio só implementa como uma operação vai e volta.
+ */
+export abstract class PtpTransport {
+  closed = false
+  log: (msg: string) => void
+  private tid = 0
+  private lock: Promise<unknown> = Promise.resolve()
+
+  constructor(log: (msg: string) => void = () => {}) {
+    this.log = log
+  }
+
+  abstract open(): Promise<void>
+  abstract close(): Promise<void>
+  /** Escuta os eventos da câmera até fechar. */
+  abstract listenEvents(onEvent: (code: number, params: number[]) => void): Promise<void>
+  protected abstract exchange(code: number, params: number[], tid: number, opts: TransactionOptions): Promise<PtpResponse>
+
+  /** Executa uma operação PTP (uma de cada vez, na ordem em que foram pedidas). */
+  transaction(code: number, params: number[] = [], opts: TransactionOptions = {}): Promise<PtpResponse> {
+    const run = async (): Promise<PtpResponse> => {
+      if (this.closed) throw new PtpError('conexão fechada')
+      const tid = code === OP.OpenSession ? 0 : ++this.tid
+      return this.exchange(code, params, tid, opts)
+    }
+    const p = this.lock.then(run, run)
+    this.lock = p.catch(() => {})
+    return p
+  }
+
+  /** Mesmo que transaction, mas exige resposta OK. */
+  async call(code: number, params: number[] = [], opts: TransactionOptions = {}) {
+    const r = await this.transaction(code, params, opts)
+    if (r.code !== RC.OK) throw new PtpError(`operação ${hex(code)} respondeu ${hex(r.code)}`, r.code)
+    return r
+  }
+}
+
 /** Uma câmera PTP aberta pelo WebUSB. */
-export class PtpUsb {
+export class PtpUsb extends PtpTransport {
   device: USBDevice
   private epIn = 0
   private epOut = 0
@@ -263,15 +309,11 @@ export class PtpUsb {
   private intPacket = 64
   private packet = 512
   private ifaceNum = 0
-  private tid = 0
   private pending: Uint8Array | null = null
-  private lock: Promise<unknown> = Promise.resolve()
-  closed = false
-  log: (msg: string) => void
 
-  constructor(device: USBDevice, log: (msg: string) => void = () => {}) {
+  constructor(device: USBDevice, log?: (msg: string) => void) {
+    super(log)
     this.device = device
-    this.log = log
   }
 
   async open() {
@@ -359,7 +401,7 @@ export class PtpUsb {
     }
   }
 
-  private parseResponse(c: Uint8Array): Response {
+  private parseResponse(c: Uint8Array): PtpResponse {
     const r = new Reader(c)
     const len = r.u32()
     const type = r.u16()
@@ -372,51 +414,32 @@ export class PtpUsb {
     return { code, params }
   }
 
-  /** Executa uma operação PTP. `dataIn`: a operação devolve dados (fase de dados câmera→celular). */
-  transaction(
-    code: number,
-    params: number[] = [],
-    opts: { dataIn?: boolean; onProgress?: (got: number, total: number) => void } = {},
-  ): Promise<Response> {
-    const run = async (): Promise<Response> => {
-      if (this.closed) throw new PtpError('conexão fechada')
-      const tid = code === OP.OpenSession ? 0 : ++this.tid
-      await this.sendCommand(code, params, tid)
-      let data: Uint8Array | undefined
-      if (opts.dataIn) {
-        const first = await this.read(CHUNK)
-        const h = new Reader(first)
-        const len = h.u32()
-        const type = h.u16()
-        if (type === T_RESPONSE) return this.parseResponse(first) // erro antes dos dados
-        if (type !== T_DATA || len < 12) throw new PtpError(`fase de dados inválida (tipo ${type})`)
-        const total = len - 12
-        data = new Uint8Array(total)
-        let got = Math.min(first.byteLength - 12, total)
-        data.set(first.subarray(12, 12 + got))
-        if (first.byteLength - 12 > total) this.pending = first.subarray(12 + total)
-        while (got < total) {
-          const c = await this.read(Math.min(CHUNK, this.roundUp(total - got)))
-          const n = Math.min(c.byteLength, total - got)
-          data.set(c.subarray(0, n), got)
-          got += n
-          if (c.byteLength > n) this.pending = c.subarray(n)
-          opts.onProgress?.(got, total)
-        }
+  protected async exchange(code: number, params: number[], tid: number, opts: TransactionOptions): Promise<PtpResponse> {
+    await this.sendCommand(code, params, tid)
+    let data: Uint8Array | undefined
+    if (opts.dataIn) {
+      const first = await this.read(CHUNK)
+      const h = new Reader(first)
+      const len = h.u32()
+      const type = h.u16()
+      if (type === T_RESPONSE) return this.parseResponse(first) // erro antes dos dados
+      if (type !== T_DATA || len < 12) throw new PtpError(`fase de dados inválida (tipo ${type})`)
+      const total = len - 12
+      data = new Uint8Array(total)
+      let got = Math.min(first.byteLength - 12, total)
+      data.set(first.subarray(12, 12 + got))
+      if (first.byteLength - 12 > total) this.pending = first.subarray(12 + total)
+      while (got < total) {
+        const c = await this.read(Math.min(CHUNK, this.roundUp(total - got)))
+        const n = Math.min(c.byteLength, total - got)
+        data.set(c.subarray(0, n), got)
+        got += n
+        if (c.byteLength > n) this.pending = c.subarray(n)
+        opts.onProgress?.(got, total)
       }
-      const res = this.parseResponse(await this.read(this.roundUp(64)))
-      return { ...res, data }
     }
-    const p = this.lock.then(run, run)
-    this.lock = p.catch(() => {})
-    return p
-  }
-
-  /** Mesmo que transaction, mas exige resposta OK. */
-  async call(code: number, params: number[] = [], opts: Parameters<PtpUsb['transaction']>[2] = {}) {
-    const r = await this.transaction(code, params, opts)
-    if (r.code !== RC.OK) throw new PtpError(`operação ${hex(code)} respondeu ${hex(r.code)}`, r.code)
-    return r
+    const res = this.parseResponse(await this.read(this.roundUp(64)))
+    return { ...res, data }
   }
 
   /** Escuta os eventos da câmera (endpoint de interrupção) até fechar. */
@@ -462,7 +485,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
  * na câmera e entrega o arquivo completo.
  */
 export class SonyTether {
-  ptp: PtpUsb
+  ptp: PtpTransport
   info: DeviceInfo | null = null
   protocol = 0
   private wake: (() => void) | null = null
@@ -471,8 +494,8 @@ export class SonyTether {
   private stopped = false
   pollMs = 300
 
-  constructor(device: USBDevice, log: (msg: string) => void) {
-    this.ptp = new PtpUsb(device, log)
+  constructor(ptp: PtpTransport) {
+    this.ptp = ptp
   }
 
   get log() {
@@ -528,7 +551,7 @@ export class SonyTether {
   }
 
   private async fetchCaptured(onProgress?: (got: number, total: number) => void): Promise<CapturedPhoto | null> {
-    let oiRes: Response | null = null
+    let oiRes: PtpResponse | null = null
     for (let i = 0; i < 20; i++) {
       oiRes = await this.ptp.transaction(OP.GetObjectInfo, [SONY.capturedHandle], { dataIn: true })
       if (oiRes.code !== RC.DeviceBusy) break
@@ -546,7 +569,7 @@ export class SonyTether {
     return { name, format: oi.format, data: r.data!, width: oi.width, height: oi.height }
   }
 
-  /** Fica esperando fotos até `stop()`. Erros de USB encerram o laço (câmera desligada/desconectada). */
+  /** Fica esperando fotos até `stop()`. Erros de conexão encerram o laço (câmera desligada/desconectada). */
   async watch(onPhoto: (p: CapturedPhoto) => void | Promise<void>, onProgress?: (got: number, total: number) => void) {
     void this.ptp.listenEvents((code, params) => {
       if (code === SONY.evObjectAdded || code === SONY.evPropChanged) {
