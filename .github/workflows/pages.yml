@@ -39,7 +39,7 @@ jobs:
 
       - name: Ultra HD
         working-directory: ultra-hd
-        run: npm ci && npm run lint && npm run build
+        run: npm ci && npm run lint && npm test && npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/ultra-hd/
 

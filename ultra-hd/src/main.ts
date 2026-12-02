@@ -1,5 +1,6 @@
 import './style.css'
 import { DEFAULT_SETTINGS, type FromWorker, type Precision, type Settings, type ToWorker } from './protocol'
+import { FORMAT_JPEG, PtpError, SONY, SonyTether, type CapturedPhoto } from './ptp'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -26,6 +27,8 @@ const store = {
 const K_SETTINGS = 'uhd-settings-v1'
 const K_DONE = 'uhd-done-v1'
 const K_PRECISION = 'uhd-precision-v1'
+const K_MODE = 'uhd-mode-v1'
+const K_TETHER = 'uhd-tether-v1'
 
 let settings: Settings = { ...DEFAULT_SETTINGS, ...store.get<Partial<Settings>>(K_SETTINGS, {}) }
 const doneKeys = new Set<string>(store.get<string[]>(K_DONE, []))
@@ -169,11 +172,24 @@ function refresh() {
 
   const pending = toDo().length
   const run = $<HTMLButtonElement>('run')
-  run.disabled = !ready || running || pending === 0
+  run.disabled = !ready || running || pending === 0 || tetherOn()
   run.textContent = pending ? `Processar ${plural(pending, 'foto', 'fotos')}` : n ? 'Nada para processar' : 'Processar fotos'
   $<HTMLButtonElement>('test').disabled = !ready || running || n === 0 || testing
   $<HTMLLabelElement>('pick-label').classList.toggle('primary', n === 0)
   $('clear').hidden = running
+  if (tetherOn() && pending) run.textContent = 'Desconecte a câmera para processar o lote'
+
+  document.body.dataset.mode = mode
+  for (const t of document.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
+    t.setAttribute('aria-selected', String(t.dataset.tab === mode))
+  }
+  const tc = $<HTMLButtonElement>('t-connect')
+  tc.textContent = tetherWanted ? 'Desconectar câmera' : 'Conectar câmera'
+  tc.classList.toggle('primary', !tetherWanted)
+  tc.disabled = !('usb' in navigator) || running
+  $('t-dest').innerHTML = dirHandle
+    ? `As fotos vão para a pasta <b>${dirHandle.name.replace(/[<&]/g, '')}</b>: a original com o nome da câmera e a melhorada com o final <b>_UltraHD</b>.`
+    : 'As fotos vão para <b>Downloads</b>: a original com o nome da câmera e a melhorada com o final <b>_UltraHD</b>.'
 
   for (const seg of document.querySelectorAll<HTMLElement>('.seg')) {
     const name = seg.dataset.name as 'outScale' | 'quality' | 'denoise'
@@ -225,14 +241,24 @@ async function save(blob: Blob, name: string) {
 
 let wakeLock: WakeLockSentinel | null = null
 async function keepAwake() {
+  if (wakeLock && !wakeLock.released) return
   try {
     wakeLock = (await navigator.wakeLock?.request('screen')) ?? null
   } catch {
     /* sem suporte ou negado */
   }
 }
+async function releaseAwake() {
+  if (running || tetherOn()) return
+  try {
+    await wakeLock?.release()
+  } catch {
+    /* já liberado */
+  }
+  wakeLock = null
+}
 document.addEventListener('visibilitychange', () => {
-  if (running && document.visibilityState === 'visible') void keepAwake()
+  if ((running || tetherOn()) && document.visibilityState === 'visible') void keepAwake()
 })
 
 // ---------- teste em uma foto ----------
@@ -367,12 +393,7 @@ async function runBatch() {
 
   running = false
   currentJob = 0
-  try {
-    await wakeLock?.release()
-  } catch {
-    /* já liberado */
-  }
-  wakeLock = null
+  await releaseAwake()
   $('progress').hidden = true
   const final = $('final')
   final.hidden = false
@@ -382,6 +403,245 @@ async function runBatch() {
     ? `Parado. ${plural(ok, 'foto salva', 'fotos salvas')} ${where}. Toque em Processar para continuar de onde parou.`
     : `Pronto! ${plural(ok, 'foto salva', 'fotos salvas')} ${where} em ${elapsed}.${failed ? ` ${failed} com erro (lista abaixo).` : ''}`
   navigator.vibrate?.([200, 100, 200])
+  refresh()
+}
+
+// ---------- câmera no cabo (captura vinculada) ----------
+
+let mode: 'batch' | 'tether' = store.get<'batch' | 'tether'>(K_MODE, 'batch') === 'tether' ? 'tether' : 'batch'
+let tether: SonyTether | null = null
+let tetherWanted = false
+let tetherConnecting = false
+const tetherPrefs = { auto: true, orig: true, ...store.get<{ auto?: boolean; orig?: boolean }>(K_TETHER, {}) }
+const tlog: string[] = []
+let tReceived = 0
+let tDone = 0
+let tFailed = 0
+let tBusy = false
+interface TJob {
+  file: File
+  fig: HTMLElement
+}
+const tQueue: TJob[] = []
+const live: { before: string | null; after: string | null; name: string } = { before: null, after: null, name: '' }
+
+function tetherOn() {
+  return tetherWanted
+}
+
+function tLog(msg: string) {
+  const line = `${new Date().toLocaleTimeString('pt-BR')} ${msg}`
+  tlog.push(line)
+  if (tlog.length > 500) tlog.splice(0, tlog.length - 500)
+  $('t-log').textContent = tlog.join('\n')
+}
+
+function tStatus(state: 'off' | 'connecting' | 'on' | 'error', text: string) {
+  $('t-status').dataset.state = state
+  $('t-status-text').textContent = text
+}
+
+function tCounts() {
+  $('t-received').textContent = plural(tReceived, 'recebida', 'recebidas')
+  $('t-done').textContent = tetherPrefs.auto ? `${tDone} em Ultra HD` : ''
+  const q = tQueue.length + (tBusy ? 1 : 0)
+  $('t-queue').textContent = [q ? `${q} na fila` : '', tFailed ? `${tFailed} com erro` : ''].filter(Boolean).join(' · ')
+}
+
+function showLive(which: 'before' | 'after') {
+  const url = which === 'after' && live.after ? live.after : live.before
+  const img = $<HTMLImageElement>('t-img')
+  if (url) img.src = url
+  else img.removeAttribute('src')
+  $('t-empty').hidden = !!url
+  $('t-badge').hidden = !url
+  $('t-badge').textContent = which === 'after' && live.after ? 'Ultra HD' : live.after ? 'Antes' : tetherPrefs.auto ? 'Original · melhorando…' : 'Original'
+  $('t-hold').hidden = !live.after
+}
+
+function setLive(name: string, before: Blob) {
+  if (live.before) URL.revokeObjectURL(live.before)
+  if (live.after) URL.revokeObjectURL(live.after)
+  live.name = name
+  live.before = URL.createObjectURL(before)
+  live.after = null
+  showLive('before')
+}
+
+async function makeThumb(file: Blob): Promise<string> {
+  try {
+    const bmp = await createImageBitmap(file, { resizeWidth: 192, resizeQuality: 'medium', imageOrientation: 'from-image' })
+    const c = new OffscreenCanvas(bmp.width, bmp.height)
+    c.getContext('2d')!.drawImage(bmp, 0, 0)
+    bmp.close()
+    return URL.createObjectURL(await c.convertToBlob({ type: 'image/jpeg', quality: 0.7 }))
+  } catch {
+    return ''
+  }
+}
+
+function addThumb(name: string, state: string): HTMLElement {
+  const fig = document.createElement('figure')
+  fig.dataset.state = state
+  const img = document.createElement('img')
+  img.alt = ''
+  const cap = document.createElement('figcaption')
+  cap.textContent = name
+  fig.append(img, cap)
+  const box = $('t-thumbs')
+  box.prepend(fig)
+  while (box.children.length > 30) {
+    const old = box.lastElementChild as HTMLElement
+    const src = old.querySelector('img')?.src
+    if (src) URL.revokeObjectURL(src)
+    old.remove()
+  }
+  return fig
+}
+
+function setThumb(fig: HTMLElement, state: string, caption?: string, url?: string) {
+  fig.dataset.state = state
+  if (caption) fig.querySelector('figcaption')!.textContent = caption
+  if (url) {
+    const img = fig.querySelector('img')!
+    if (img.src) URL.revokeObjectURL(img.src)
+    img.src = url
+  }
+}
+
+async function onCaptured(p: CapturedPhoto) {
+  tReceived++
+  const isJpeg = p.format === FORMAT_JPEG || /\.jpe?g$/i.test(p.name)
+  const file = new File([p.data as Uint8Array<ArrayBuffer>], p.name, { type: isJpeg ? 'image/jpeg' : 'application/octet-stream', lastModified: Date.now() })
+  try {
+    // RAW sempre é salvo (o Ultra HD não abre RAW); JPEG original conforme a opção.
+    if (!isJpeg || tetherPrefs.orig || !tetherPrefs.auto) await save(file, p.name)
+  } catch (err) {
+    tLog(`Não consegui salvar ${p.name}: ${(err as Error).message}`)
+  }
+  if (!isJpeg) {
+    tLog(`${p.name}: RAW salvo como veio (o Ultra HD usa o JPEG).`)
+    tCounts()
+    return
+  }
+  setLive(p.name, file)
+  const fig = addThumb(p.name, tetherPrefs.auto ? 'queued' : 'done')
+  void makeThumb(file).then((u) => u && setThumb(fig, fig.dataset.state ?? '', undefined, u))
+  if (tetherPrefs.auto) {
+    tQueue.push({ file, fig })
+    void pumpTether()
+  }
+  tCounts()
+}
+
+async function pumpTether() {
+  if (tBusy) return
+  tBusy = true
+  while (tQueue.length) {
+    const job = tQueue.shift()!
+    tCounts()
+    setThumb(job.fig, 'working', `melhorando… ${job.file.name}`)
+    const bar = $('t-bar')
+    try {
+      const r = await enhanceWithRetry(
+        job.file,
+        (d, t) => (bar.style.width = `${(d / t) * 100}%`),
+        () => {},
+      )
+      await save(r.blob, outName(job.file.name))
+      tDone++
+      setThumb(job.fig, 'done', job.file.name, await makeThumb(r.blob))
+      if (live.name === job.file.name) {
+        live.after = URL.createObjectURL(r.blob)
+        showLive('after')
+      }
+      tLog(`${job.file.name}: Ultra HD pronto em ${(r.ms / 1000).toFixed(1)} s`)
+    } catch (err) {
+      tFailed++
+      setThumb(job.fig, 'error', `erro: ${job.file.name}`)
+      tLog(`${job.file.name}: erro no Ultra HD — ${(err as Error).message}`)
+    }
+    bar.style.width = '0'
+    tCounts()
+  }
+  tBusy = false
+  tCounts()
+}
+
+function friendlyUsbError(err: unknown): string {
+  const e = err as Error
+  if (e instanceof PtpError) return e.message
+  const msg = `${e?.name ?? ''} ${e?.message ?? ''}`
+  if (/claim/i.test(msg)) {
+    return 'Outro app está usando a câmera. Feche o app que abriu ao conectar (galeria, câmera, arquivos), tire e ponha o cabo de novo.'
+  }
+  if (/access denied|SecurityError/i.test(msg)) return 'O Android não liberou o acesso à câmera. Tente conectar de novo e toque em Permitir.'
+  return `A conexão com a câmera caiu (${e?.message || e}).`
+}
+
+async function tetherConnect(device?: USBDevice, attempt = 0) {
+  if (!('usb' in navigator) || tetherConnecting || tether) return
+  const auto = !!device
+  tetherConnecting = true
+  try {
+    if (!device) {
+      device = await navigator.usb.requestDevice({ filters: [{ classCode: 6 }, { vendorId: SONY.vendorId }] })
+    }
+  } catch {
+    tetherConnecting = false
+    return // fechou a lista sem escolher
+  }
+  tetherWanted = true
+  refresh()
+  tStatus('connecting', 'Conectando à câmera…')
+  const t = new SonyTether(device, tLog)
+  tether = t
+  let failed = false
+  try {
+    const info = await t.connect()
+    tetherConnecting = false
+    tStatus('on', `${info.model} conectada · tire fotos na câmera`)
+    $('t-live').hidden = false
+    ;($('howto') as HTMLDetailsElement).open = false
+    $('t-status').scrollIntoView({ block: 'start', behavior: 'smooth' })
+    showLive(live.after ? 'after' : 'before')
+    tCounts()
+    await keepAwake()
+    await t.watch(onCaptured, (got, total) => {
+      if (!tBusy) $('t-bar').style.width = `${(got / total) * 100}%`
+    })
+  } catch (err) {
+    // Se a conexão já tinha sido fechada (cabo saiu), não é erro: é só esperar reconectar.
+    if (!t.ptp.closed) {
+      failed = true
+      tLog(`Erro: ${(err as Error)?.name ?? ''} ${(err as Error)?.message ?? err}`)
+      if (tetherWanted) tStatus('error', friendlyUsbError(err))
+      // Erro de protocolo (modo errado, câmera não Sony) não adianta repetir; erro de USB às vezes sim.
+      if (tetherWanted && !(err instanceof PtpError) && attempt < 2) {
+        const d = device
+        setTimeout(() => tetherWanted && void tetherConnect(d, attempt + 1), 3000)
+      } else if (!auto) {
+        tetherWanted = false // primeira conexão falhou: volta o botão para "Conectar"
+      }
+    }
+  } finally {
+    tetherConnecting = false
+    if (tether === t) tether = null
+    await t.stop().catch(() => {})
+    if (!tetherWanted && !failed) tStatus('off', 'Câmera desconectada')
+    else if (tetherWanted && !failed) tStatus('error', 'A câmera saiu. Ligue o cabo de novo: o app reconecta sozinho.')
+    await releaseAwake()
+    refresh()
+  }
+}
+
+async function tetherDisconnect() {
+  tetherWanted = false
+  const t = tether
+  tether = null
+  await t?.stop()
+  tStatus('off', 'Câmera desconectada')
+  await releaseAwake()
   refresh()
 }
 
@@ -465,8 +725,62 @@ if ('showDirectoryPicker' in window) {
   })
 }
 
+for (const t of document.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
+  t.addEventListener('click', () => {
+    mode = t.dataset.tab === 'tether' ? 'tether' : 'batch'
+    store.set(K_MODE, mode)
+    refresh()
+  })
+}
+$<HTMLInputElement>('t-auto').checked = tetherPrefs.auto
+$<HTMLInputElement>('t-orig').checked = tetherPrefs.orig
+for (const id of ['t-auto', 't-orig'] as const) {
+  $<HTMLInputElement>(id).addEventListener('change', (e) => {
+    const on = (e.target as HTMLInputElement).checked
+    if (id === 't-auto') tetherPrefs.auto = on
+    else tetherPrefs.orig = on
+    store.set(K_TETHER, tetherPrefs)
+    tCounts()
+  })
+}
+$('t-connect').addEventListener('click', () => void (tetherWanted ? tetherDisconnect() : tetherConnect()))
+const hold = $('t-hold')
+hold.addEventListener('pointerdown', () => showLive('before'))
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) hold.addEventListener(ev, () => showLive('after'))
+hold.addEventListener('contextmenu', (e) => e.preventDefault())
+$('t-copy').addEventListener('click', async () => {
+  const text = [`Ultra HD ${__APP_BUILD__}`, navigator.userAgent, ...tlog].join('\n')
+  try {
+    await navigator.clipboard.writeText(text)
+    $('t-copy').textContent = 'Copiado!'
+  } catch {
+    const r = document.createRange()
+    r.selectNodeContents($('t-log'))
+    getSelection()?.removeAllRanges()
+    getSelection()?.addRange(r)
+  }
+})
+if ('usb' in navigator) {
+  navigator.usb.addEventListener('connect', (e) => {
+    if (tetherWanted && !tether) {
+      tLog('Câmera ligada de novo, reconectando…')
+      setTimeout(() => void tetherConnect(e.device), 1500)
+    }
+  })
+  navigator.usb.addEventListener('disconnect', (e) => {
+    if (tether && e.device === tether.ptp.device) {
+      tLog('Cabo desconectado ou câmera desligada.')
+      void tether.stop()
+    }
+  })
+} else {
+  $('usb-missing').hidden = false
+}
+$('howto').toggleAttribute('open', !store.get<boolean>('uhd-howto-seen', false))
+$('howto').addEventListener('toggle', () => store.set('uhd-howto-seen', true))
+
 window.addEventListener('beforeunload', (e) => {
-  if (running) e.preventDefault()
+  if (running || tetherOn()) e.preventDefault()
 })
 
 $('build').textContent = ` · versão ${__APP_BUILD__}`

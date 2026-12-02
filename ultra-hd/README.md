@@ -1,7 +1,8 @@
 # Ultra HD — nitidez com IA, em lote, no celular
 
-Web app que deixa fotos mais nítidas e limpas com IA, **uma pasta inteira de cada vez**,
-rodando **na GPU do próprio celular** (WebGPU no Chrome). Nenhuma foto é enviada para a internet.
+Web app que deixa fotos mais nítidas e limpas com IA, **uma pasta inteira de cada vez** ou
+**direto da câmera pelo cabo USB**, rodando **na GPU do próprio celular** (WebGPU no Chrome).
+Nenhuma foto é enviada para a internet.
 
 Feito para rodar no Galaxy S23 (Chrome para Android), mas funciona em qualquer Chrome/Edge
 com WebGPU (Android 12+, Windows, Mac, ChromeOS).
@@ -26,6 +27,32 @@ com WebGPU (Android 12+, Windows, Mac, ChromeOS).
 Para lotes grandes, deixe o celular no carregador e o Chrome aberto na tela do app (ela fica acesa
 sozinha). Se a página fechar, adicione as fotos de novo: as que já ficaram prontas são puladas.
 
+## Câmera no cabo (captura vinculada)
+
+Aba **Câmera no cabo**: liga uma câmera **Sony** (testado o protocolo da ZV-E10) no celular pelo USB.
+Cada foto tirada na câmera chega no app em segundos, é salva e recebe o Ultra HD automaticamente.
+
+1. Na câmera: **MENU → Rede → Função PC Remoto** → **PC Remoto: Ligado**, conexão **USB**,
+   destino de salvamento **PC+Câmera**. Desligue a **Conexão com smartphone**.
+2. Formato **JPEG** ou **RAW+JPEG** (o RAW é salvo como veio; o Ultra HD melhora o JPEG).
+3. Cabo **USB-C ↔ USB-C** (ou adaptador OTG). Se o Android perguntar qual app abrir, cancele.
+4. No app: **Conectar câmera** → escolha a câmera na lista do Chrome → tire fotos.
+
+Opções: *Aplicar Ultra HD automaticamente* e *Salvar também a foto original*. Os ajustes (tamanho,
+velocidade, pele, força) valem para as fotos que chegam. Se o cabo sair ou a câmera desligar, o app
+reconecta sozinho quando ela voltar. *Diagnóstico da conexão* mostra o passo a passo do protocolo
+(útil para relatar problemas).
+
+Como funciona por dentro ([`src/ptp.ts`](src/ptp.ts)): PTP sobre **WebUSB**, com as extensões Sony
+do modo PC Remoto, seguindo o libgphoto2: `OpenSession` → `SDIO Connect` fases 1 e 2 →
+`GetExtDeviceInfo` (protocolo 3.00) → fase 3. Depois o app lê a lista de propriedades (`0x9209`) a
+cada 300 ms (e na hora, quando chega o evento `0xC201`); quando a `0xD215` passa de `0x8000` há foto
+nova no handle `0xFFFFC001`, baixada com `GetObjectInfo` + `GetObject`.
+
+`npm test` roda o protocolo contra uma ZV-E10 simulada ([`scripts/fake-zve10.ts`](scripts/fake-zve10.ts)),
+com transferências parciais, pacote vazio (ZLP) e RAW+JPEG. **Ainda não foi testado numa ZV-E10 de
+verdade**: se algo falhar, copie o diagnóstico.
+
 ## Como funciona
 
 - **Modelo**: [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) `realesr-general-x4v3`
@@ -48,6 +75,7 @@ sozinha). Se a página fechar, adicione as fotos de novo: as que já ficaram pro
 npm install
 npm run dev        # http://localhost:5173
 npm run lint
+npm test           # protocolo da câmera contra uma ZV-E10 simulada
 npm run build      # BASE_PATH=/repo/ultra-hd/ para publicar num subcaminho
 ```
 

@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "typecheck": "tsc",
     "lint": "oxlint src",
+    "test": "node scripts/test-ptp.ts",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -15,6 +16,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
+    "@types/w3c-web-usb": "^1.0.10",
     "@webgpu/types": "^0.1.69",
     "oxlint": "^1.90.0",
     "typescript": "~6.0.2",

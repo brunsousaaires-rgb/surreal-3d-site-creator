@@ -15,14 +15,14 @@
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
     <title>Ultra HD · Fotos em lote</title>
   </head>
-  <body>
+  <body data-mode="batch">
     <main class="app">
       <header class="top">
         <div class="brand">
           <img src="%BASE_URL%icons/icon.svg" alt="" width="44" height="44" />
           <div>
             <h1>Ultra HD</h1>
-            <p>Nitidez com IA, em lote, no seu celular</p>
+            <p>Nitidez com IA no seu celular, em lote ou direto da câmera</p>
           </div>
         </div>
         <div id="engine" class="engine" data-state="loading" role="status">
@@ -30,7 +30,61 @@
         </div>
       </header>
 
-      <section class="card">
+      <div class="tabs" role="tablist" aria-label="Modo">
+        <button type="button" role="tab" id="tab-batch" data-tab="batch">Fotos em lote</button>
+        <button type="button" role="tab" id="tab-tether" data-tab="tether">Câmera no cabo</button>
+      </div>
+
+      <section class="card" data-mode="tether">
+        <h2><span class="num">1</span>Câmera no cabo</h2>
+        <p id="usb-missing" class="warn" hidden>
+          Este navegador não acessa USB. Use o <b>Chrome</b> no Android (ou Chrome/Edge no computador).
+        </p>
+        <details id="howto" class="howto">
+          <summary>Como preparar a Sony ZV-E10</summary>
+          <ol>
+            <li>
+              Na câmera: <b>MENU → Rede → Função PC Remoto</b> → <b>PC Remoto: Ligado</b>, conexão por <b>USB</b> e destino de
+              salvamento <b>PC+Câmera</b> (assim a foto também fica no cartão).
+            </li>
+            <li>Desligue a <b>Conexão com smartphone</b> da câmera: com ela ligada, o PC Remoto não funciona.</li>
+            <li>Formato <b>JPEG</b> ou <b>RAW+JPEG</b>. O RAW é salvo como veio; o Ultra HD melhora o JPEG.</li>
+            <li>
+              Ligue a câmera no celular com cabo <b>USB-C ↔ USB-C</b> (ou adaptador OTG). Se o Android perguntar qual app abrir,
+              cancele.
+            </li>
+            <li>Dica: <b>Fornecimento de energia USB: Desligado</b> na câmera, para ela não gastar a bateria do celular.</li>
+          </ol>
+          <p class="hint">Os nomes do menu podem variar um pouco conforme o idioma e o firmware da câmera.</p>
+        </details>
+        <label class="check"><input type="checkbox" id="t-auto" checked /><span>Aplicar Ultra HD automaticamente</span></label>
+        <label class="check"><input type="checkbox" id="t-orig" checked /><span>Salvar também a foto original</span></label>
+        <button id="t-connect" class="btn primary big" type="button">Conectar câmera</button>
+        <div id="t-status" class="tstatus" data-state="off" role="status">
+          <span class="dot"></span><span id="t-status-text">Câmera desconectada</span>
+        </div>
+        <div id="t-live" class="live" hidden>
+          <div class="live-frame" id="t-frame">
+            <img id="t-img" alt="Última foto recebida" />
+            <span id="t-badge" class="tag l"></span>
+            <p id="t-empty" class="live-empty">Tire uma foto na câmera.<br />Ela aparece aqui em segundos.</p>
+          </div>
+          <button id="t-hold" class="btn small" type="button" hidden>Segure para ver o antes</button>
+          <div class="counts">
+            <span id="t-received"></span><span id="t-done"></span><span id="t-queue"></span>
+          </div>
+          <div class="bar thin"><div id="t-bar"></div></div>
+          <div id="t-thumbs" class="thumbs"></div>
+        </div>
+        <p class="hint" id="t-dest">As fotos vão para <b>Downloads</b>: a original com o nome da câmera e a melhorada com o final <b>_UltraHD</b>.</p>
+        <details class="diag">
+          <summary>Diagnóstico da conexão</summary>
+          <pre id="t-log"></pre>
+          <button id="t-copy" class="btn small" type="button">Copiar diagnóstico</button>
+        </details>
+      </section>
+
+      <section class="card" data-mode="batch">
         <h2><span class="num">1</span>Fotos</h2>
         <label class="btn primary big" for="pick" id="pick-label">Adicionar fotos</label>
         <input type="file" id="pick" accept="image/*" multiple hidden />
@@ -74,8 +128,9 @@
           <label class="label" for="intensity">Força do efeito <output id="intensity-out"></output></label>
           <input type="range" id="intensity" min="20" max="100" step="5" />
         </div>
-        <button id="test" class="btn" type="button" disabled>Testar em uma foto</button>
+        <button id="test" class="btn" type="button" data-mode="batch" disabled>Testar em uma foto</button>
 
+        <div class="preview-wrap" data-mode="batch">
         <div id="preview" class="preview" hidden>
           <div class="compare-frame">
             <div class="compare-wrap" id="compare-wrap">
@@ -95,9 +150,10 @@
           </div>
         </div>
         <p id="test-info" class="hint" hidden></p>
+        </div>
       </section>
 
-      <section class="card">
+      <section class="card" data-mode="batch">
         <h2><span class="num">3</span>Processar</h2>
         <div id="dest-row" class="dest" hidden>
           <button id="pick-dir" class="btn small" type="button">Escolher pasta</button>

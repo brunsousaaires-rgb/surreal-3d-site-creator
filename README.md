@@ -45,4 +45,4 @@ O projeto está configurado para deploy contínuo na [Vercel](https://vercel.com
 ## Outros projetos neste repositório
 
 - [`baba-eletronica/`](baba-eletronica/README.md) — **Ninar**, babá eletrônica privada (PWA com vídeo P2P cifrado de ponta a ponta, detecção de choro, visão noturna e sons de ninar). Projeto independente, com deploy próprio.
-- [`ultra-hd/`](ultra-hd/README.md) — **Ultra HD**, nitidez com IA para fotos em lote, rodando na GPU do celular (WebGPU). Nenhuma foto sai do aparelho. Publicado junto com o Ninar no GitHub Pages, em `/ultra-hd/`.
+- [`ultra-hd/`](ultra-hd/README.md) — **Ultra HD**, nitidez com IA para fotos em lote ou direto de uma câmera Sony no cabo USB (captura vinculada), rodando na GPU do celular (WebGPU). Nenhuma foto sai do aparelho. Publicado junto com o Ninar no GitHub Pages, em `/ultra-hd/`.
