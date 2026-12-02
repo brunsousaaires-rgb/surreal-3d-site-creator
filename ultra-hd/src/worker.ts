@@ -169,8 +169,13 @@ async function calibrate(): Promise<{ p: Precision; note?: string }> {
     if (!(d <= maxDiff)) maxDiff = Number.isNaN(d) ? Infinity : d
   }
   const note = `fp32 ${a.ms.toFixed(0)} ms, fp16 ${b.ms.toFixed(0)} ms, dif ${maxDiff.toFixed(4)}`
-  if (maxDiff < 0.03 && b.ms < a.ms * 0.95) return { p: 'fp16', note }
-  return { p: 'fp32', note }
+  const p: Precision = maxDiff < 0.03 && b.ms < a.ms * 0.95 ? 'fp16' : 'fp32'
+  // Libera da GPU a versão que perdeu.
+  const loser = `4-${p === 'fp16' ? 'fp32' : 'fp16'}`
+  const s = sessions.get(loser)
+  sessions.delete(loser)
+  await (await s)?.release()
+  return { p, note }
 }
 
 async function init(denoise: number, hint?: Precision) {
@@ -212,7 +217,7 @@ async function init(denoise: number, hint?: Precision) {
   post({ type: 'ready', backend, precision, note })
 }
 
-async function process(id: number, file: File, s: Settings) {
+async function enhanceOne(id: number, file: File, s: Settings) {
   const t0 = performance.now()
   let bmp: ImageBitmap
   try {
@@ -367,7 +372,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
       }
       try {
         if (cancelled.has(m.id)) throw new Cancelled()
-        const r = await process(m.id, m.file, m.settings)
+        const r = await enhanceOne(m.id, m.file, m.settings)
         post({ type: 'done', id: m.id, ...r })
       } catch (err) {
         if (err instanceof Cancelled) post({ type: 'error', id: m.id, message: 'cancelada', cancelled: true })

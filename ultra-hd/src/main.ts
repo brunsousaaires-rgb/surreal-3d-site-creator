@@ -218,7 +218,7 @@ async function save(blob: Blob, name: string) {
   document.body.append(a)
   a.click()
   a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 120_000)
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
 // ---------- tela acesa durante o lote ----------
