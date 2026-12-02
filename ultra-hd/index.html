@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c0c0f" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Ultra HD — deixa suas fotos mais nítidas com IA, em lote, direto no celular. Nenhuma foto sai do aparelho." />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" type="image/svg+xml" href="/surreal-3d-site-creator/ultra-hd/icons/icon.svg" />
+    <link rel="apple-touch-icon" href="/surreal-3d-site-creator/ultra-hd/icons/icon-192.png" />
+    <link rel="manifest" href="/surreal-3d-site-creator/ultra-hd/manifest.webmanifest" />
+    <title>Ultra HD · Fotos em lote</title>
+    <script type="module" crossorigin src="/surreal-3d-site-creator/ultra-hd/assets/index-B_3DiHZp.js"></script>
+    <link rel="stylesheet" crossorigin href="/surreal-3d-site-creator/ultra-hd/assets/index-DXw181jF.css">
+  </head>
+  <body data-mode="batch">
+    <main class="app">
+      <header class="top">
+        <div class="brand">
+          <img src="/surreal-3d-site-creator/ultra-hd/icons/icon.svg" alt="" width="44" height="44" />
+          <div>
+            <h1>Ultra HD</h1>
+            <p>Nitidez com IA no seu celular, em lote ou direto da câmera</p>
+          </div>
+        </div>
+        <div id="engine" class="engine" data-state="loading" role="status">
+          <span class="dot"></span><span id="engine-text">Preparando a IA…</span>
+        </div>
+      </header>
+
+      <div class="tabs" role="tablist" aria-label="Modo">
+        <button type="button" role="tab" id="tab-batch" data-tab="batch">Fotos em lote</button>
+        <button type="button" role="tab" id="tab-tether" data-tab="tether">Câmera</button>
+      </div>
+
+      <section class="card" data-mode="tether">
+        <h2><span class="num">1</span>Câmera Sony</h2>
+        <div class="field">
+          <span class="label">Conexão</span>
+          <div class="seg" data-name="link" role="group" aria-label="Conexão com a câmera">
+            <button type="button" data-v="usb">Cabo USB</button>
+            <button type="button" data-v="wifi">Wi-Fi</button>
+          </div>
+        </div>
+
+        <div data-link="usb">
+          <p id="usb-missing" class="warn" hidden>
+            Este navegador não acessa USB. Use o <b>Chrome</b> no Android (ou Chrome/Edge no computador).
+          </p>
+          <details id="howto" class="howto">
+            <summary>Como preparar a Sony ZV-E10 (cabo)</summary>
+            <ol>
+              <li>
+                Na câmera: <b>MENU → Rede → Função PC Remoto</b> → <b>PC Remoto: Ligado</b>, conexão por <b>USB</b> e destino de
+                salvamento <b>PC+Câmera</b> (assim a foto também fica no cartão).
+              </li>
+              <li>Desligue a <b>Conexão com smartphone</b> da câmera: com ela ligada, o PC Remoto não funciona.</li>
+              <li>Formato <b>JPEG</b> ou <b>RAW+JPEG</b>. O RAW é salvo como veio; o Ultra HD melhora o JPEG.</li>
+              <li>
+                Ligue a câmera no celular com cabo <b>USB-C ↔ USB-C</b> (ou adaptador OTG). Se o Android perguntar qual app abrir,
+                cancele.
+              </li>
+              <li>Dica: <b>Fornecimento de energia USB: Desligado</b> na câmera, para ela não gastar a bateria do celular.</li>
+            </ol>
+            <p class="hint">Os nomes do menu podem variar um pouco conforme o idioma e o firmware da câmera.</p>
+          </details>
+        </div>
+
+        <div data-link="wifi">
+          <div id="ponte" class="ponte" data-state="checking" role="status">
+            <p id="ponte-text">Procurando o app Ponte…</p>
+            <div class="row">
+              <a id="ponte-open" class="btn small" href="#">Abrir a Ponte</a>
+              <a id="ponte-get" class="btn small" href="ponte/ultrahd-ponte.apk" download="ultrahd-ponte.apk">Baixar a Ponte (APK)</a>
+            </div>
+          </div>
+          <details id="howto-wifi" class="howto">
+            <summary>Como preparar o Wi-Fi (ZV-E10)</summary>
+            <ol>
+              <li>
+                <b>Instale a Ponte</b> (só uma vez): toque em <b>Baixar a Ponte</b>, abra o arquivo e permita que o Chrome instale apps.
+                É um app pequeno que só repassa os dados entre a câmera e esta página: sozinho, o navegador não consegue falar com a
+                câmera pelo Wi-Fi.
+              </li>
+              <li>
+                Na câmera: <b>MENU → Rede → Função PC Remoto</b> → <b>PC Remoto: Ligado</b>, método de conexão <b>Wi-Fi Direct</b> e
+                destino de salvamento <b>PC+Câmera</b>. Desligue a <b>Conexão com smartphone</b>.
+              </li>
+              <li>
+                Em <b>Função PC Remoto → Info. Wi-Fi Direct</b> a câmera mostra a rede (<b>DIRECT-…</b>) e a senha. Conecte o celular
+                nessa rede. Se o Android avisar que ela não tem internet, escolha <b>manter a conexão</b>.
+              </li>
+              <li>
+                Volte aqui, toque em <b>Abrir a Ponte</b> e depois em <b>Conectar câmera</b>. Na primeira vez o Chrome pergunta se
+                pode acessar outros apps/aparelhos: toque em <b>Permitir</b>.
+              </li>
+              <li>Prefira <b>JPEG</b>: pelo Wi-Fi um RAW leva vários segundos para chegar.</li>
+            </ol>
+            <p class="hint">
+              Também dá para usar a câmera no <b>roteador do celular</b> ou no Wi-Fi de casa (método <b>Ponto de acesso</b>). Na
+              primeira vez, escolha <b>Pareamento</b> na Função PC Remoto da câmera, toque em Conectar aqui e confirme na câmera.
+            </p>
+            <label class="ipfield">IP da câmera <span class="muted">(opcional; normalmente ela é achada sozinha)</span>
+              <input id="t-ip" type="text" inputmode="decimal" autocomplete="off" placeholder="automático" />
+            </label>
+          </details>
+        </div>
+
+        <label class="check"><input type="checkbox" id="t-auto" checked /><span>Aplicar Ultra HD automaticamente</span></label>
+        <label class="check"><input type="checkbox" id="t-orig" checked /><span>Salvar também a foto original</span></label>
+        <button id="t-connect" class="btn primary big" type="button">Conectar câmera</button>
+        <div id="t-status" class="tstatus" data-state="off" role="status">
+          <span class="dot"></span><span id="t-status-text">Câmera desconectada</span>
+        </div>
+        <div id="t-live" class="live" hidden>
+          <div class="live-frame" id="t-frame">
+            <img id="t-img" alt="Última foto recebida" />
+            <span id="t-badge" class="tag l"></span>
+            <p id="t-empty" class="live-empty">Tire uma foto na câmera.<br />Ela aparece aqui em segundos.</p>
+          </div>
+          <button id="t-hold" class="btn small" type="button" hidden>Segure para ver o antes</button>
+          <div class="counts">
+            <span id="t-received"></span><span id="t-done"></span><span id="t-queue"></span>
+          </div>
+          <div class="bar thin"><div id="t-bar"></div></div>
+          <div id="t-thumbs" class="thumbs"></div>
+        </div>
+        <p class="hint" id="t-dest">As fotos vão para <b>Downloads</b>: a original com o nome da câmera e a melhorada com o final <b>_UltraHD</b>.</p>
+        <details class="diag">
+          <summary>Diagnóstico da conexão</summary>
+          <pre id="t-log"></pre>
+          <button id="t-copy" class="btn small" type="button">Copiar diagnóstico</button>
+        </details>
+      </section>
+
+      <section class="card" data-mode="batch">
+        <h2><span class="num">1</span>Fotos</h2>
+        <label class="btn primary big" for="pick" id="pick-label">Adicionar fotos</label>
+        <input type="file" id="pick" accept="image/*" multiple hidden />
+        <div id="summary" class="summary" hidden>
+          <div><strong id="count"></strong> <span id="size" class="muted"></span></div>
+          <button id="clear" class="link" type="button">Limpar</button>
+        </div>
+        <label class="check" id="skip-row" hidden>
+          <input type="checkbox" id="skip-done" checked />
+          <span>Pular <b id="done-count"></b> que já foram processadas antes</span>
+        </label>
+        <p class="hint">Pode adicionar em várias levas: a galeria do Android costuma deixar escolher até 100 fotos por vez.</p>
+      </section>
+
+      <section class="card">
+        <h2><span class="num">2</span>Ajustes</h2>
+        <div class="field">
+          <span class="label">Tamanho final</span>
+          <div class="seg" data-name="outScale">
+            <button type="button" data-v="1">Original</button>
+            <button type="button" data-v="2">2× maior</button>
+          </div>
+        </div>
+        <div class="field">
+          <span class="label">Velocidade</span>
+          <div class="seg" data-name="quality">
+            <button type="button" data-v="turbo">Turbo</button>
+            <button type="button" data-v="fast">Rápida</button>
+            <button type="button" data-v="max">Máxima</button>
+          </div>
+          <p class="hint" id="quality-hint"></p>
+        </div>
+        <div class="field">
+          <span class="label">Pele e ruído</span>
+          <div class="seg" data-name="denoise">
+            <button type="button" data-v="0.2">Natural</button>
+            <button type="button" data-v="0.5">Equilibrado</button>
+            <button type="button" data-v="1">Lisa</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="intensity">Força do efeito <output id="intensity-out"></output></label>
+          <input type="range" id="intensity" min="20" max="100" step="5" />
+        </div>
+        <button id="test" class="btn" type="button" data-mode="batch" disabled>Testar em uma foto</button>
+
+        <div class="preview-wrap" data-mode="batch">
+        <div id="preview" class="preview" hidden>
+          <div class="compare-frame">
+            <div class="compare-wrap" id="compare-wrap">
+              <div class="compare" id="compare">
+                <img id="before" alt="Antes" />
+                <img id="after" alt="Depois" />
+                <div class="divider"></div>
+              </div>
+            </div>
+            <span class="tag l">Antes</span><span class="tag r">Depois</span>
+          </div>
+          <input type="range" id="split" min="0" max="100" value="50" aria-label="Comparar antes e depois" />
+          <div class="row">
+            <button id="zoom" class="btn small" type="button">Ver em 100%</button>
+            <button id="test-next" class="btn small" type="button">Outra foto</button>
+            <button id="save-test" class="btn small" type="button">Salvar esta</button>
+          </div>
+        </div>
+        <p id="test-info" class="hint" hidden></p>
+        </div>
+      </section>
+
+      <section class="card" data-mode="batch">
+        <h2><span class="num">3</span>Processar</h2>
+        <div id="dest-row" class="dest" hidden>
+          <button id="pick-dir" class="btn small" type="button">Escolher pasta</button>
+          <span id="dir-name" class="muted">ou deixe em Downloads</span>
+        </div>
+        <p class="hint" id="dest-hint">
+          As fotos prontas vão para a pasta <b>Downloads</b> com o final <b>_UltraHD</b>. Na primeira vez o Chrome pergunta se pode baixar
+          vários arquivos: toque em <b>Permitir</b>.
+        </p>
+        <button id="run" class="btn primary big" type="button" disabled>Processar fotos</button>
+        <div id="progress" class="progress" hidden>
+          <div class="bar"><div id="bar-all"></div></div>
+          <div class="stats"><span id="p-count"></span><span id="p-eta"></span></div>
+          <div class="bar thin"><div id="bar-one"></div></div>
+          <p id="p-current" class="hint"></p>
+          <p id="p-last" class="hint"></p>
+          <div class="row">
+            <button id="pause" class="btn small" type="button">Pausar</button>
+            <button id="stop" class="btn small danger" type="button">Parar</button>
+          </div>
+        </div>
+        <p id="final" class="final" hidden></p>
+        <ul id="errors" class="errors"></ul>
+        <div class="tips">
+          <b>Lotes grandes:</b> deixe o celular <b>no carregador</b> e o Chrome aberto nesta tela (ela fica acesa sozinha). Se você trocar de
+          app, o Android pode pausar. Se fechar sem querer, é só adicionar as fotos de novo: as que já ficaram prontas são puladas.
+        </div>
+      </section>
+
+      <footer>
+        IA de código aberto (Real-ESRGAN) rodando no seu aparelho. <b>Nenhuma foto é enviada para a internet.</b>
+        <span id="build" class="muted"></span>
+      </footer>
+    </main>
+  </body>
+</html>
