@@ -12,8 +12,9 @@ cd "$(dirname "$0")"
 
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 [ -n "$SDK" ] || { echo "Defina ANDROID_HOME (Android SDK)." >&2; exit 1; }
-BT="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
-ANDROID_JAR="$(ls -d "$SDK"/platforms/android-* | sort -V | tail -1)/android.jar"
+# Versões estáveis mais novas (ignora betas, como android-37.2-beta3 ou 37.0.0-rc1).
+BT="$SDK/build-tools/$(ls "$SDK/build-tools" | grep -E '^[0-9]+(\.[0-9]+)*$' | sort -V | tail -1)"
+ANDROID_JAR="$(ls -d "$SDK"/platforms/android-* | grep -E '/android-[0-9]+$' | sort -V | tail -1)/android.jar"
 APP_URL="${PONTE_APP_URL:-https://brunsousaaires-rgb.github.io/surreal-3d-site-creator/ultra-hd/}"
 ORIGIN="$(printf '%s' "$APP_URL" | sed -E 's#^(https?://[^/]+).*#\1#')"
 # Minutos desde 2026-01-01: sempre cresce, então qualquer build novo instala por cima do anterior.
@@ -44,6 +45,8 @@ final class BuildInfo {
 }
 JAVA
 
+# targetSdk 34 de propósito: a partir do 37 (Android 17) o acesso à rede local vira permissão
+# separada; até lá, apps com INTERNET continuam podendo falar com a câmera.
 "$BT/aapt2" compile --dir res -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$ANDROID_JAR" --manifest AndroidManifest.xml \
   --min-sdk-version 26 --target-sdk-version 34 \
@@ -58,4 +61,10 @@ javac -Xlint:-options -source 8 -target 8 -encoding UTF-8 -bootclasspath "$ANDRO
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass "pass:$KEYSTORE_PASS" --ks-key-alias "$KEY_ALIAS" \
   --out "$OUT/ultrahd-ponte.apk" "$OUT/aligned.apk"
 "$BT/apksigner" verify --print-certs "$OUT/ultrahd-ponte.apk"
+
+# Conferência do que foi montado (aparece no log do GitHub Actions).
+"$BT/aapt2" dump badging "$OUT/ultrahd-ponte.apk" | grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|launchable-activity|application-label):"
+"$BT/aapt2" dump xmltree --file AndroidManifest.xml "$OUT/ultrahd-ponte.apk" | grep -E "foregroundServiceType|scheme|E: (activity|service)"
+unzip -l "$OUT/ultrahd-ponte.apk" | grep -q " classes.dex$" || { echo "faltou o classes.dex" >&2; exit 1; }
+"$BT/d8" --version >/dev/null 2>&1 && echo "classes no dex: $(find "$OUT/classes" -name '*.class' | wc -l)"
 ls -l "$OUT/ultrahd-ponte.apk"
