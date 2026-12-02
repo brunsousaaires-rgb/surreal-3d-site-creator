@@ -29,7 +29,7 @@ sozinha). Se a página fechar, adicione as fotos de novo: as que já ficaram pro
 
 ## Câmera no cabo (captura vinculada)
 
-Aba **Câmera no cabo**: liga uma câmera **Sony** (testado o protocolo da ZV-E10) no celular pelo USB.
+Aba **Câmera no cabo**: liga uma câmera **Sony** em modo PC Remoto (feito para a ZV-E10) no celular pelo USB.
 Cada foto tirada na câmera chega no app em segundos, é salva e recebe o Ultra HD automaticamente.
 
 1. Na câmera: **MENU → Rede → Função PC Remoto** → **PC Remoto: Ligado**, conexão **USB**,
