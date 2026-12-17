@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# áudio de entrada e tudo o que é gerado ficam fora do git
+entrada/*
+!entrada/LEIA-ME.md
+saida/
+cache/
