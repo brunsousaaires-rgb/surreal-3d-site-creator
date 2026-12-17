@@ -12,9 +12,9 @@ import sys
 from pathlib import Path
 
 from um_som.audio import tempo_em_segundos
-from um_som.pipeline import Entrada, etapa_motor_a
+from um_som.pipeline import Entrada, etapa_motor_a, etapa_variacoes
 
-ETAPAS = ("motor-a",)
+ETAPAS = ("motor-a", "variacoes")
 
 
 def main(argv=None) -> int:
@@ -34,6 +34,8 @@ def main(argv=None) -> int:
                 a.perfil, Path(a.saida))
     if a.etapa == "motor-a":
         etapa_motor_a(e, preview=not a.sem_preview)
+    elif a.etapa == "variacoes":
+        etapa_variacoes(e)
     return 0
 
 

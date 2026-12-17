@@ -108,3 +108,117 @@ def preview_cenas_2a5(motor, passadas, audios, e: Entrada, pasta: Path, largura:
     info = Rn.renderizar(cenas, tl, destino, fps=60, crf=18, preset="medium")
     print(f"preview: {destino}  ({info['lufs']:.1f} LUFS, {info['true_peak_dbtp']:.1f} dBTP)")
     return destino
+
+
+# =============================================================================
+# Etapa 2: Motor B — as 3 variações de 10 s (PARADA 1)
+# =============================================================================
+VARIACOES = {
+    "1_cru": dict(atomo="cru", hop=2048, descricao="grão cru do ataque, fatias de 42,7 ms"),
+    "2_afinado": dict(atomo="afinado", hop=2048,
+                      descricao="grão excitando uma corda (Karplus-Strong), fatias de 42,7 ms"),
+    "3_afinado_denso": dict(atomo="afinado", hop=1024,
+                            descricao="afinado com o dobro de densidade: fatias de 21,3 ms"),
+}
+METODOS = ("nmf", "mp")
+NOME_METODO = {"nmf": "NMF-KL + sinal por projeção", "mp": "matching pursuit no tempo"}
+
+
+def preparar_atomos(e: Entrada, pasta: Path | None = None):
+    from .atomo import atomo_afinado, atomo_cru, preparar_som
+
+    som = preparar_som(e.som)
+    atomos = {"cru": atomo_cru(som), "afinado": atomo_afinado(som)}
+    if pasta is not None:
+        AU.salvar(pasta / "som_x_preparado.wav", np.stack([som.original] * 2, 1) * 0.89)
+        for nome, a in atomos.items():
+            AU.salvar(pasta / f"atomo_{nome}.wav", np.stack([a.onda] * 2, 1) * 0.89)
+    return som, atomos
+
+
+def escolher_metodo(m: dict[str, dict]) -> tuple[str, str]:
+    """Regra: LSD e SC (as métricas pedidas) decidem se concordarem. Se discordarem, desempata
+    a maioria nas quatro (LSD, SC, croma, ataques)."""
+    a, b = METODOS
+    menor = lambda k: a if m[a][k] < m[b][k] else b  # noqa: E731
+    maior = lambda k: a if m[a][k] > m[b][k] else b  # noqa: E731
+    v_lsd, v_sc = menor("lsd_db"), menor("sc")
+    if v_lsd == v_sc:
+        return v_lsd, f"LSD e SC concordam ({NOME_METODO[v_lsd]})"
+    votos = [v_lsd, v_sc, maior("croma"), maior("ataques")]
+    ga = votos.count(a)
+    if ga == 2:
+        return v_sc, "empate 2 x 2; fica o melhor em SC"
+    ven = a if ga > 2 else b
+    return ven, (f"LSD prefere {v_lsd.upper()}, SC prefere {v_sc.upper()}; "
+                 f"croma/ataques desempatam: {ven.upper()} ({votos.count(ven)} de 4)")
+
+
+def etapa_variacoes(e: Entrada) -> dict:
+    from .metricas import metricas, tabela
+    from .motor_b import Dicionario, MotorB
+
+    pasta = e.saida / "variacoes"
+    pasta.mkdir(parents=True, exist_ok=True)
+    _, trecho = carregar_trecho(e)
+    som, atomos = preparar_atomos(e, pasta)
+    print("\nSOM X preparado: %.2f s; ataque em %.1f ms" % (som.duracao_s, som.ataque / FS * 1000))
+    for nome, a in atomos.items():
+        print(f"  átomo {nome}: {a.onda.size / FS * 1000:.0f} ms, f_ref = {a.f_ref:.1f} Hz ({a.metodo_f})")
+    dics = {nome: Dicionario(a) for nome, a in atomos.items()}
+    linhas, resumo = [], {}
+    for var, cfg in VARIACOES.items():
+        print(f"\n== variação {var}: {cfg['descricao']}")
+        res_var = {}
+        for metodo in METODOS:
+            B = MotorB(trecho, atomos[cfg["atomo"]], hop=cfg["hop"], metodo=metodo,
+                       dic=dics[cfg["atomo"]])
+            P = B.passadas()
+            sub = pasta / var / metodo
+            sub.mkdir(parents=True, exist_ok=True)
+            ms = {}
+            for k, reg in P.items():
+                y = B.sintetizar(reg)
+                AU.salvar(sub / f"passada_{nome_passada(k)}.wav", y)
+                ms[k] = metricas(trecho, y)
+                rot = "todas" if k == 0 else str(k)
+                if metodo == "mp" and k == 0:
+                    rot = f"todas ({B.k_mp_todas}/fatia)"
+                linhas.append((f"{var} {metodo.upper()} K={rot}", ms[k] | {"n": R.tamanho(reg)}))
+            meta = dict(motor="B", metodo=metodo, variacao=var, atomo=cfg["atomo"], hop=cfg["hop"],
+                        hop_s=B.hop_s, f_ref=atomos[cfg["atomo"]].f_ref, fs=FS,
+                        inicio_s=e.inicio_s, duracao_s=e.duracao_s, passadas=list(PASSADAS),
+                        k_mp_todas=B.k_mp_todas)
+            R.salvar_npz(sub / "atoms.npz", {"trecho": P}, meta)
+            res_var[metodo] = ms
+        venc, motivo = escolher_metodo({m: res_var[m][0] for m in METODOS})
+        resumo[var] = {"vencedor": venc, "motivo": motivo,
+                       "metricas": {m: {str(k): v for k, v in res_var[m].items()} for m in METODOS}}
+        print(f"  -> {var}: {NOME_METODO[venc]} ({motivo})")
+    # método do vídeo: o que vence mais variações
+    contagem = {m: sum(r["vencedor"] == m for r in resumo.values()) for m in METODOS}
+    metodo_final = max(contagem, key=contagem.get)
+    outro = [m for m in METODOS if m != metodo_final][0]
+    (pasta / "comparacao").mkdir(exist_ok=True)
+    for var in VARIACOES:
+        for m, destino in ((metodo_final, pasta / f"variacao_{var}.wav"),
+                           (outro, pasta / "comparacao" / f"variacao_{var}_{outro}.wav")):
+            y = AU.carregar(pasta / var / m / "passada_todas.wav", 2)
+            # arquivos de escuta com o mesmo volume (-19 LUFS, só ganho) para comparar
+            AU.salvar(destino, AU.normalizar_ganho(y, -19.0)[0])
+    txt = tabela([(n, m) for n, m in linhas],
+                 "Métricas contra o alvo (trecho de %.1f s). LSD e SC: menor é melhor; "
+                 "croma e ataques: maior é melhor." % e.duracao_s)
+    txt += "\n\n" + "\n".join(f"{v}: {NOME_METODO[r['vencedor']]} — {r['motivo']}"
+                              for v, r in resumo.items())
+    txt += f"\n\nMétodo escolhido para as variações: {NOME_METODO[metodo_final]} " \
+           f"(vence {contagem[metodo_final]} de {len(VARIACOES)} variações)"
+    txt += "\nArquivos de escuta (variacao_*.wav e comparacao/) igualados em -19 LUFS."
+    print("\n" + txt)
+    (pasta / "metricas.txt").write_text(txt + "\n")
+    (pasta / "metricas.json").write_text(json.dumps(
+        {"metodo_final": metodo_final, "variacoes": resumo,
+         "atomos": {n: {"f_ref": a.f_ref, "metodo": a.metodo_f, "ms": a.onda.size / FS * 1000,
+                        **{k: v for k, v in a.info.items()}} for n, a in atomos.items()}},
+        ensure_ascii=False, indent=2, default=float))
+    return {"metodo_final": metodo_final, "resumo": resumo, "texto": txt}

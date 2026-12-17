@@ -3,7 +3,7 @@
 Programa em Python que reconstrói uma música usando só cópias de um som curto (o SOM X) e gera
 um vídeo vertical para TikTok mostrando a construção passo a passo.
 
-> Em construção — etapa 1 (Motor A, MDCT) pronta. README completo na etapa 5.
+> Em construção — etapas 1 (Motor A, MDCT) e 2 (Motor B, SOM X) prontas. README completo na etapa 5.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
@@ -12,6 +12,13 @@ python scripts/gerar_teste.py            # material de teste em entrada/
 python -m pytest -q tests                # inclui o teste SNR > 60 dB da MDCT
 python fazer_video.py --som entrada/teste_porta.wav --musica entrada/teste_brahms.ogg \
     --inicio 0:00 --duracao 10 --perfil @teste --etapa motor-a
+# Motor B: 3 variações (cru, afinado, afinado denso) x 2 métodos (NMF e matching pursuit)
+python fazer_video.py --som entrada/teste_porta.wav --musica entrada/teste_brahms.ogg \
+    --inicio 0:00 --duracao 10 --etapa variacoes
 ```
+
+Saída da etapa 2 em `saida/variacoes/`: `variacao_*.wav` (método vencedor nas métricas),
+`comparacao/` (o outro método), `metricas.txt`, e por variação/método um wav por passada e o
+`atoms.npz` com uma linha por cópia.
 
 Fontes em `fontes/` (Google Fonts, licença OFL): Instrument Serif, Poppins, IBM Plex Mono.
