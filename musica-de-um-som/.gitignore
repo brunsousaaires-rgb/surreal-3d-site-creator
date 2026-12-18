@@ -7,3 +7,6 @@ entrada/*
 !entrada/LEIA-ME.md
 saida/
 cache/
+
+# dados do app (envios e vídeos)
+dados/

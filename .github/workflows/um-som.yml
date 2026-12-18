@@ -1,0 +1,58 @@
+# "1 som" (musica-de-um-som/): testes em qualquer branch. A publicação no Hugging Face
+# só roda se o segredo HF_TOKEN existir (Settings > Secrets and variables > Actions).
+name: 1 som — testes e Hugging Face
+
+on:
+  push:
+    branches-ignore: [gh-pages]
+    paths: ['musica-de-um-som/**', '.github/workflows/um-som.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: um-som-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: musica-de-um-som
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: musica-de-um-som/requirements-app.txt
+      - name: ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libsndfile1
+      - name: Dependências
+        run: pip install -r requirements-app.txt pytest httpx2
+      - name: Testes
+        run: python -m pytest -q
+
+  publicar:
+    needs: testes
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/practical-wright-0fovhl'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: musica-de-um-som
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      APP_SENHA: ${{ secrets.APP_SENHA }}
+      HF_SPACE: ${{ vars.HF_SPACE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Publicar no Hugging Face (pula sem HF_TOKEN)
+        run: |
+          if [ -z "$HF_TOKEN" ]; then echo "Sem o segredo HF_TOKEN: nada a publicar."; exit 0; fi
+          pip install "huggingface_hub>=0.30"
+          python scripts/publicar_hf.py

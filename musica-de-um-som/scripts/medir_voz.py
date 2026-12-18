@@ -30,12 +30,13 @@ for tipo in ["classico"] + tipos:
     t0 = time.time()
     B = MotorB(tr, a, hop=VIDEO["hop"], metodo="mp", dic=Dicionario(a), k_mp_todas=VIDEO["k_todas"], verbose=False)
     p = B.passadas()
-    y = B.sintetizar(p[max(p)])
+    final = 0 if 0 in p else max(p)          # 0 = a passada "todas" (64 por fatia), a do vídeo
+    y = B.sintetizar(p[final])
     dt = time.time() - t0
-    m = metricas(tr, y); m["tempo_s"] = dt; m["copias"] = int(p[max(p)]["t_inicio"].size)
+    m = metricas(tr, y); m["tempo_s"] = dt; m["copias"] = int(p[final]["t_inicio"].size)
     res[tipo] = m
     linhas.append((tipo, m))
     AU.salvar(pasta / f"reconstrucao_{tipo}.wav", AU.normalizar_ganho(y, -19.0)[0])
     print(f"{tipo:9s} {dt:5.1f} s  LSD {m['lsd_db']:.2f}  SC {m['sc']:.3f}  croma {m['croma']:.3f}  ataques {m['ataques']:.3f}", flush=True)
-print(tabela(linhas, "cantarolar: 10 s do Brahms, todas as passadas"))
+print(tabela(linhas, "cantarolar: 10 s do Brahms, passada todas (64 por fatia)"))
 (pasta / "metricas.json").write_text(json.dumps(res, indent=2, default=float))

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#04070b">
+  <title>1 som · uma música feita com um único som</title>
+  <link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <main>
+    <header class="topo">
+      <p class="marca">1 som</p>
+      <h1>Uma música inteira feita com <em>um</em> único som.</h1>
+      <p class="lead">Cantarole imitando um instrumento (ou envie qualquer som), escolha a música
+        e o app remonta tudo só com cópias desse som. No fim sai o vídeo pronto para o TikTok.</p>
+    </header>
+
+    <!-- 01 · o som -->
+    <section class="passo" id="passo-som" aria-labelledby="t-som">
+      <div class="passo-cab"><span class="num">01</span><h2 id="t-som">O som</h2></div>
+
+      <div class="abas" role="tablist" aria-label="De onde vem o som">
+        <button role="tab" id="aba-btn-voz" aria-controls="aba-voz" aria-selected="true">Cantarolar</button>
+        <button role="tab" id="aba-btn-arq" aria-controls="aba-arq" aria-selected="false">Enviar um som</button>
+      </div>
+
+      <div id="aba-voz" role="tabpanel" aria-labelledby="aba-btn-voz">
+        <p class="rotulo">Qual instrumento você vai imitar?</p>
+        <div class="chips" id="chips" role="radiogroup" aria-label="Instrumento"></div>
+        <p class="dica" id="dica-inst">Imite com a voz por 2 a 5 segundos. No automático, o app tenta reconhecer.</p>
+
+        <div class="gravador">
+          <button id="gravar" class="gravar" type="button" aria-label="Gravar">
+            <span class="bola"></span>
+          </button>
+          <div class="grav-info">
+            <p id="grav-status" class="grav-status">Toque para gravar</p>
+            <div class="medidor" aria-hidden="true"><div id="nivel"></div></div>
+            <p class="mono pequeno"><span id="grav-tempo">0,0</span> s / 6 s</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="aba-arq" role="tabpanel" aria-labelledby="aba-btn-arq" hidden>
+        <label class="arquivo">
+          <input type="file" id="arq-som" accept="audio/*,video/*">
+          <span class="arq-ico" aria-hidden="true">+</span>
+          <span><b>Escolher um som curto</b><br><small>porta, palma, copo, um "plim"... até 30 s</small></span>
+        </label>
+        <p class="dica">Um som qualquer vira uma corda afinada: o ataque dele faz a corda vibrar.</p>
+      </div>
+
+      <div id="som-pronto" class="cartao" hidden>
+        <div class="rec">
+          <div>
+            <p class="rotulo" id="rec-rot">Reconhecido</p>
+            <p class="rec-nome" id="rec-nome">—</p>
+            <p class="dica" id="rec-msg" aria-live="polite"></p>
+          </div>
+          <p class="rec-pct mono" id="rec-pct"></p>
+        </div>
+        <ul class="probs" id="probs" aria-label="Quanto parece cada instrumento"></ul>
+        <div class="botoes">
+          <button type="button" class="sec" id="ouvir-som">▶ Ouvir o som</button>
+          <button type="button" class="sec" id="ouvir-previa">▶ Ouvir as notas</button>
+        </div>
+        <p class="mono pequeno" id="som-info"></p>
+      </div>
+      <p class="erro" id="erro-som" role="alert" hidden></p>
+    </section>
+
+    <!-- 02 · a música -->
+    <section class="passo" id="passo-musica" aria-labelledby="t-musica">
+      <div class="passo-cab"><span class="num">02</span><h2 id="t-musica">A música</h2></div>
+      <label class="arquivo">
+        <input type="file" id="arq-musica" accept="audio/*,video/*">
+        <span class="arq-ico" aria-hidden="true">♪</span>
+        <span><b id="musica-nome">Escolher a música</b><br><small>mp3, m4a, wav... até 6 min</small></span>
+      </label>
+      <div id="musica-pronta" hidden>
+        <p class="rotulo">Toque na onda para escolher o trecho principal</p>
+        <canvas id="onda" class="onda" height="96" aria-label="Forma de onda da música"></canvas>
+        <div class="campo-linha">
+          <label for="inicio">Início <span class="mono" id="inicio-txt">0:00,0</span></label>
+          <input type="range" id="inicio" min="0" max="0" step="0.1" value="0">
+        </div>
+        <div class="campo-linha">
+          <label for="duracao">Duração <span class="mono" id="duracao-txt">8 s</span></label>
+          <input type="range" id="duracao" min="7" max="10" step="0.5" value="8">
+        </div>
+        <div class="botoes">
+          <button type="button" class="sec" id="ouvir-trecho">▶ Ouvir o trecho</button>
+        </div>
+        <audio id="player-musica" preload="auto"></audio>
+      </div>
+      <p class="erro" id="erro-musica" role="alert" hidden></p>
+    </section>
+
+    <!-- 03 · os detalhes -->
+    <section class="passo" id="passo-detalhes" aria-labelledby="t-det">
+      <div class="passo-cab"><span class="num">03</span><h2 id="t-det">Os detalhes</h2></div>
+      <div class="campo">
+        <label for="perfil">Seu @ (assinatura no final)</label>
+        <input id="perfil" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@seuperfil" maxlength="31">
+      </div>
+      <div class="campo">
+        <label for="nome-som">Como o som é chamado no vídeo</label>
+        <input id="nome-som" maxlength="60" placeholder="uma voz imitando um violino">
+        <small>Aparece no começo: “Essa música foi feita com <b id="nome-previa">uma voz imitando um violino</b>.”</small>
+      </div>
+      <div class="campo">
+        <label for="titulo">Nome da música (opcional)</label>
+        <input id="titulo" maxlength="60" placeholder="aparece pequeno no começo">
+      </div>
+      <fieldset class="qualidades">
+        <legend>Qualidade</legend>
+        <label class="qual">
+          <input type="radio" name="qualidade" value="rapida" checked>
+          <span><b>Rápida</b><small>720p · 30 fps · para testar</small></span>
+        </label>
+        <label class="qual">
+          <input type="radio" name="qualidade" value="final">
+          <span><b>Final</b><small>1080p · 60 fps · para postar (demora mais)</small></span>
+        </label>
+      </fieldset>
+    </section>
+
+    <!-- 04 · gerar -->
+    <section class="passo" id="passo-gerar" aria-labelledby="t-gerar">
+      <div class="passo-cab"><span class="num">04</span><h2 id="t-gerar">O vídeo</h2></div>
+      <button type="button" class="principal" id="gerar" disabled>Fazer o vídeo</button>
+      <p class="dica" id="falta">Falta: gravar ou escolher o som e escolher a música.</p>
+
+      <div id="andamento" class="cartao" hidden aria-live="polite">
+        <div class="and-topo">
+          <p id="and-texto">Enviando a música…</p>
+          <p class="mono" id="and-pct">0%</p>
+        </div>
+        <div class="barra"><div id="and-barra"></div></div>
+        <p class="mono pequeno" id="and-tempo"></p>
+        <p class="dica">Pode fechar a página: o vídeo continua sendo feito e aparece em “Meus vídeos”.</p>
+        <button type="button" class="link" id="cancelar">Cancelar</button>
+      </div>
+
+      <div id="pronto" class="cartao" hidden>
+        <video id="video" controls playsinline preload="metadata"></video>
+        <p class="mono pequeno" id="pronto-info"></p>
+        <div class="botoes">
+          <button type="button" class="principal" id="compartilhar">Compartilhar</button>
+          <a class="sec botao" id="baixar-video" download>Baixar vídeo</a>
+          <a class="sec botao" id="baixar-audio" download>Baixar áudio</a>
+        </div>
+      </div>
+      <p class="erro" id="erro-gerar" role="alert" hidden></p>
+    </section>
+
+    <section class="passo" id="meus" aria-labelledby="t-meus" hidden>
+      <div class="passo-cab"><span class="num">··</span><h2 id="t-meus">Meus vídeos</h2></div>
+      <ul class="lista" id="lista"></ul>
+    </section>
+
+    <footer>Nada da música original entra no áudio: tudo é soma de cópias do seu som.</footer>
+  </main>
+
+  <dialog id="senha-dlg">
+    <form id="senha-form" method="dialog">
+      <h2>Senha do app</h2>
+      <input type="password" id="senha" autocomplete="current-password" required>
+      <p class="erro" id="senha-erro" hidden>Senha errada.</p>
+      <button class="principal" type="submit">Entrar</button>
+    </form>
+  </dialog>
+
+  <script src="/web/app.js" defer></script>
+</body>
+</html>
