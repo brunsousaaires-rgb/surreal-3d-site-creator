@@ -21,4 +21,10 @@ Saída da etapa 2 em `saida/variacoes/`: `variacao_*.wav` (método vencedor nas 
 `comparacao/` (o outro método), `metricas.txt`, e por variação/método um wav por passada e o
 `atoms.npz` com uma linha por cópia.
 
+Contra a "chuva" (chiado agudo dos ataques das cópias reamostradas para cima), duas medidas,
+ligadas por padrão: cada cópia passa pelo filtro passa-baixa de um sampler que acompanha a tecla
+(corte em 8x a altura, no máximo 12 kHz, igual para todas) e o matching pursuit escolhe as cópias
+com o erro ponderado pelo espectro médio da música (como nos codecs), sem mexer na síntese.
+O experimento que levou a isso está em `scripts/experimento_chuva.py`.
+
 Fontes em `fontes/` (Google Fonts, licença OFL): Instrument Serif, Poppins, IBM Plex Mono.

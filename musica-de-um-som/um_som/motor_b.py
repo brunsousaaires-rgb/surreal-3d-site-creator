@@ -21,7 +21,7 @@ import time
 import numpy as np
 from scipy import fft as sfft
 from scipy.ndimage import maximum_filter1d
-from scipy.signal import oaconvolve
+from scipy.signal import butter, fftconvolve, oaconvolve, sosfilt
 from scipy.signal import resample as resample_fft
 
 from . import audio as AU
@@ -35,8 +35,13 @@ from .config import FS, PASSADAS
 # =============================================================================
 class Dicionario:
     def __init__(self, atomo: Atomo, f_min: float = 40.0, f_max: float = 12000.0,
-                 por_oitava: int = 48, dur_max_s: float = 1.0, soltura_s: float = 0.06):
+                 por_oitava: int = 48, dur_max_s: float = 1.0, soltura_s: float = 0.06,
+                 filtro_harmonicos: float | None = 8.0, filtro_teto: float | None = 12000.0):
+        """filtro_harmonicos / filtro_teto: o filtro passa-baixa de um sampler, igual para
+        todas as cópias, com corte que acompanha a tecla: min(teto, harmônicos x altura).
+        Evita que o ataque das cópias reamostradas para cima vire um clique até 24 kHz."""
         self.atomo = atomo
+        self.filtro = (filtro_harmonicos, filtro_teto)
         n = int(np.floor(por_oitava * np.log2(f_max / f_min) + 1e-9)) + 1
         alvo = f_min * 2.0 ** (np.arange(n) / por_oitava)
         L = atomo.onda.size
@@ -55,6 +60,9 @@ class Dicionario:
             c = c[: max(8, int(round(L / r_real)))]
             if c.size > n_max:  # nota longa demais: o "sampler" solta a tecla
                 c = AU.rampas(c[:n_max], 0.0, soltura_s)
+            fc = _corte(atomo.f_ref * r_real, filtro_harmonicos, filtro_teto)
+            if fc is not None:  # filtro causal: nada soa antes do ataque
+                c = sosfilt(butter(4, fc, "lowpass", fs=FS, output="sos"), c)
             c = c / (np.max(np.abs(c)) + 1e-20)
             self.copias.append(c.astype(np.float32))
             freqs.append(atomo.f_ref * r_real)
@@ -66,6 +74,43 @@ class Dicionario:
 
     def __len__(self):
         return len(self.copias)
+
+
+def _corte(f: float, harmonicos: float | None, teto: float | None) -> float | None:
+    fc = None
+    if harmonicos:
+        fc = harmonicos * f
+    if teto:
+        fc = teto if fc is None else min(fc, teto)
+    if fc is None or fc >= 0.45 * FS:
+        return None
+    return max(fc, 60.0)
+
+
+def peso_perceptual(trecho: np.ndarray, gama: float = 0.5, reforco_max_db: float = 40.0,
+                    taps: int = 2048) -> np.ndarray:
+    """Filtro FIR de ponderação do erro (como nos codecs): reforça as frequências em que a
+    música é fraca, para que o MP não espalhe chiado ali. Ganho = (espectro médio)^-gama,
+    suavizado em 1/3 de oitava, normalizado em 1 entre 200 Hz e 4 kHz e limitado a
+    `reforco_max_db`. Só muda a ESCOLHA das cópias; a síntese continua sendo a soma delas."""
+    from scipy.signal import welch
+
+    f, P = welch(np.asarray(trecho).mean(axis=1) if np.ndim(trecho) == 2 else trecho,
+                 fs=FS, nperseg=4096)
+    S = np.sqrt(P)
+    sm = np.empty_like(S)
+    for i, fi in enumerate(f):  # 1/3 de oitava, com pelo menos o próprio bin
+        m = (f >= fi * 2 ** (-1 / 6)) & (f <= fi * 2 ** (1 / 6))
+        m[i] = True
+        sm[i] = S[m].mean()
+    sm = np.maximum(sm, sm.max() * 1e-5)
+    w = (sm / sm.max()) ** (-gama)
+    ref = np.median(w[(f >= 200) & (f <= 4000)])
+    w = np.minimum(w / ref, 10 ** (reforco_max_db / 20))
+    fg = np.fft.rfftfreq(taps, 1 / FS)
+    wg = np.interp(fg, f, w)
+    h = np.roll(np.fft.irfft(wg, taps), taps // 2) * np.hanning(taps)
+    return h
 
 
 # =============================================================================
@@ -199,7 +244,8 @@ class MotorB:
     def __init__(self, trecho: np.ndarray, atomo: Atomo, hop: int = 2048, n_iter: int = 150,
                  esparsidade: float = 0.02, rep_s: float = 0.0, piso_db: float = -90.0,
                  dur_max_s: float = 1.0, ganhos: str = "nmf", dic: Dicionario | None = None,
-                 metodo: str = "nmf", k_mp_todas: int = 64, verbose: bool = True):
+                 metodo: str = "nmf", k_mp_todas: int = 64, peso_gama: float | None = 0.5,
+                 verbose: bool = True):
         self.trecho = np.asarray(trecho, dtype=np.float64)
         self.n_amostras = self.trecho.shape[0]
         self.atomo = atomo
@@ -210,6 +256,7 @@ class MotorB:
         self.ganhos = ganhos
         self.metodo = metodo
         self.k_mp_todas = k_mp_todas
+        self.peso_gama = peso_gama
         self._mp = None
         self.verbose = verbose
         t0 = time.time()
@@ -272,8 +319,9 @@ class MotorB:
         if self._mp is None:
             t0 = time.time()
             kmax = max(k if k > 0 else self.k_mp_todas for k in ks)
+            peso = peso_perceptual(self.trecho, self.peso_gama) if self.peso_gama else None
             self._mp = matching_pursuit(self.trecho, self.dic, self.hop, K_max=kmax,
-                                        verbose=self.verbose)
+                                        verbose=self.verbose, peso=peso)
             self._log(f"matching pursuit ({kmax} rodadas): {time.time() - t0:.1f} s")
         out = {}
         for K in ks:
@@ -407,22 +455,32 @@ def sintetizar_registros(reg: dict, dic: Dicionario, n: int, canais: int = 2) ->
 # matching pursuit no domínio do tempo (para comparar com a NMF)
 # =============================================================================
 def matching_pursuit(trecho: np.ndarray, dic: Dicionario, hop: int, K_max: int = 32,
-                     verbose: bool = True) -> dict:
+                     verbose: bool = True, peso: np.ndarray | None = None) -> dict:
     """MP "paralelo": a cada rodada escolhe, em cada fatia, a cópia (altura + posição) de
     maior correlação normalizada com o resíduo, e subtrai as escolhidas em ordem
     decrescente, recalculando a projeção exata no resíduo atual. A rodada r vira o posto r,
     então a passada K = rodadas 0..K-1. Devolve {"canal","atomo","pos","ganho","rodada"}."""
     n = trecho.shape[0]
-    nfft = sfft.next_fast_len(n + int(dic.tamanhos.max()))
+    # com ponderação: alvo e cópias passam pelo mesmo filtro (LTI), então a posição p de
+    # uma cópia continua valendo; os ganhos são os da soma sem filtro
+    if peso is not None:
+        alvo_w = np.stack([fftconvolve(trecho[:, c], peso) for c in range(trecho.shape[1])], 1)
+        copias_w = [fftconvolve(c.astype(np.float64), peso) for c in dic.copias]
+    else:
+        alvo_w = np.asarray(trecho, dtype=np.float64)
+        copias_w = [c.astype(np.float64) for c in dic.copias]
+    n_w = alvo_w.shape[0]
+    normas_w = np.array([np.linalg.norm(c) for c in copias_w])
+    nfft = sfft.next_fast_len(n_w + max(c.size for c in copias_w))
     Kd = len(dic)
     C = np.empty((Kd, nfft // 2 + 1), dtype=np.complex64)
-    for k, c in enumerate(dic.copias):
-        C[k] = np.conj(sfft.rfft(c.astype(np.float64), nfft, workers=-1))
+    for k, c in enumerate(copias_w):
+        C[k] = np.conj(sfft.rfft(c, nfft, workers=-1))
     N = 1 + n // hop
     meio = hop // 2
     saida = {c: [] for c in ("canal", "atomo", "pos", "ganho", "rodada")}
     for canal in range(trecho.shape[1]):
-        r = trecho[:, canal].astype(np.float64).copy()
+        r = alvo_w[:, canal].copy()
         for rodada in range(K_max):
             t0 = time.time()
             Rf = sfft.rfft(r, nfft, workers=-1).astype(np.complex64)
@@ -432,7 +490,7 @@ def matching_pursuit(trecho: np.ndarray, dic: Dicionario, hop: int, K_max: int =
             for a in range(0, Kd, 16):
                 b = min(Kd, a + 16)
                 cc = sfft.irfft(Rf[None, :] * C[a:b], nfft, axis=1, workers=-1)[:, :n]
-                cc /= dic.normas[a:b, None]
+                cc /= normas_w[a:b, None]
                 # posição p pertence à fatia round(p / hop)
                 tot = N * hop
                 buf = np.zeros((b - a, tot), dtype=np.float32)
@@ -452,9 +510,9 @@ def matching_pursuit(trecho: np.ndarray, dic: Dicionario, hop: int, K_max: int =
                 p = int(bp[f])
                 if k < 0 or melhor[f] <= 0 or p < 0 or p >= n:
                     continue
-                cop = dic.copias[k]
-                mm = min(cop.size, n - p)
-                g = float(np.dot(r[p:p + mm], cop[:mm])) / (dic.normas[k] ** 2)
+                cop = copias_w[k]
+                mm = min(cop.size, n_w - p)
+                g = float(np.dot(r[p:p + mm], cop[:mm])) / (normas_w[k] ** 2)
                 r[p:p + mm] -= g * cop[:mm]
                 for nome, v in (("canal", canal), ("atomo", k), ("pos", p), ("ganho", g),
                                 ("rodada", rodada)):
