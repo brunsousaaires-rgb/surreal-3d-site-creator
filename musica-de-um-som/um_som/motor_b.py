@@ -23,6 +23,7 @@ from scipy import fft as sfft
 from scipy.ndimage import maximum_filter1d
 from scipy.signal import butter, fftconvolve, oaconvolve, sosfilt
 from scipy.signal import resample as resample_fft
+from numba import njit, prange
 
 from . import audio as AU
 from . import registros as R
@@ -238,6 +239,12 @@ class NMFD:
 # =============================================================================
 # Motor B
 # =============================================================================
+# escolhas por fatia em cada rodada do MP: uma por rodada até a passada 6 (as que se
+# ouvem sozinhas no vídeo), duas até a 32 e quatro daí em diante (2,8x mais rápido que uma
+# por rodada, com LSD/SC praticamente iguais; ver scripts/bench_mp.py)
+ESCADA_MP = ((6, 1), (32, 2), (64, 4))
+
+
 class MotorB:
     nome = "B"
 
@@ -245,6 +252,7 @@ class MotorB:
                  esparsidade: float = 0.02, rep_s: float = 0.0, piso_db: float = -90.0,
                  dur_max_s: float = 1.0, ganhos: str = "nmf", dic: Dicionario | None = None,
                  metodo: str = "nmf", k_mp_todas: int = 64, peso_gama: float | None = 0.5,
+                 mp_M=None, mp_bloco_s: float | None = None, progresso=None,
                  verbose: bool = True):
         self.trecho = np.asarray(trecho, dtype=np.float64)
         self.n_amostras = self.trecho.shape[0]
@@ -257,10 +265,19 @@ class MotorB:
         self.metodo = metodo
         self.k_mp_todas = k_mp_todas
         self.peso_gama = peso_gama
+        self.mp_M = ESCADA_MP if mp_M is None else mp_M
+        # trechos curtos num bloco só; músicas inteiras em blocos de 8 s (memória limitada)
+        self.mp_bloco_s = mp_bloco_s if mp_bloco_s is not None else (
+            None if self.trecho.shape[0] <= 15 * FS else 8.0)
+        self.progresso = progresso
         self._mp = None
         self.verbose = verbose
         t0 = time.time()
         self.dic = dic or Dicionario(atomo, dur_max_s=dur_max_s)
+        self.H: dict[tuple[int, int], np.ndarray] = {}
+        if metodo != "nmf":  # o MP trabalha direto no tempo: sem espectrograma
+            self._log(f"dicionário: {len(self.dic)} cópias ({time.time() - t0:.1f} s)")
+            return
         self.esp = Espectro(hop=hop)
         self.nmfd = NMFD(self.dic, self.esp)
         self.N = self.esp.n_quadros(self.n_amostras)
@@ -268,7 +285,6 @@ class MotorB:
         self._log(f"dicionário: {len(self.dic)} cópias, {self.esp.P.shape[0]} bandas, "
                   f"{self.N} fatias de {self.hop_s * 1000:.2f} ms, modelo de {self.nmfd.T} fatias "
                   f"({time.time() - t0:.1f} s)")
-        self.H: dict[tuple[int, int], np.ndarray] = {}
 
     def _log(self, s):
         if self.verbose:
@@ -321,8 +337,9 @@ class MotorB:
             kmax = max(k if k > 0 else self.k_mp_todas for k in ks)
             peso = peso_perceptual(self.trecho, self.peso_gama) if self.peso_gama else None
             self._mp = matching_pursuit(self.trecho, self.dic, self.hop, K_max=kmax,
-                                        verbose=self.verbose, peso=peso)
-            self._log(f"matching pursuit ({kmax} rodadas): {time.time() - t0:.1f} s")
+                                        verbose=self.verbose, peso=peso, M=self.mp_M,
+                                        bloco_s=self.mp_bloco_s, progresso=self.progresso)
+            self._log(f"matching pursuit (até {kmax} por fatia): {time.time() - t0:.1f} s")
         out = {}
         for K in ks:
             reg = registros_mp(self._mp, self.dic, self.hop, K if K > 0 else self.k_mp_todas)
@@ -452,75 +469,183 @@ def sintetizar_registros(reg: dict, dic: Dicionario, n: int, canais: int = 2) ->
 
 
 # =============================================================================
-# matching pursuit no domínio do tempo (para comparar com a NMF)
+# matching pursuit no domínio do tempo
 # =============================================================================
+@njit(parallel=True, cache=True)
+def _melhor_por_quadro(cc, nf, hop, q_ok0, q_ok1, inv_norma):
+    """Para cada cópia (linha de cc) e cada fatia, o maior |correlação| e onde ele está.
+    As posições locais válidas são [q_ok0, q_ok1); a fatia i cobre [i*hop, (i+1)*hop)."""
+    A = cc.shape[0]
+    v = np.zeros((A, nf), np.float32)
+    j = np.zeros((A, nf), np.int64)
+    for a in prange(A):
+        for f in range(nf):
+            q0 = max(f * hop, q_ok0)
+            q1 = min((f + 1) * hop, q_ok1)
+            melhor = np.float32(0.0)
+            bj = q0
+            for q in range(q0, q1):
+                x = abs(cc[a, q])
+                if x > melhor:
+                    melhor = x
+                    bj = q
+            v[a, f] = melhor * inv_norma[a]
+            j[a, f] = bj
+    return v, j
+
+
+@njit(parallel=True, cache=True)
+def _produto(Rf, C, saida):
+    """saida[i] = Rf * C[i] (o produto do numpy usa um núcleo só)."""
+    for i in prange(C.shape[0]):
+        for f in range(C.shape[1]):
+            saida[i, f] = Rf[f] * C[i, f]
+
+
+def _agenda(M, K_max: int) -> list[int]:
+    """Quantas escolhas por fatia em cada rodada. M é um inteiro ou uma escada
+    ((posto_limite, M), ...), por exemplo ((6, 1), (32, 2), (64, 4)): uma por rodada até o
+    posto 6, duas até o 32, quatro daí em diante."""
+    escada = ((K_max, int(M)),) if np.isscalar(M) else tuple(M)
+    agenda, posto = [], 0
+    while posto < K_max:
+        m = next((mm for lim, mm in escada if posto < lim), escada[-1][1])
+        lim = next((lim for lim, mm in escada if posto < lim), K_max)
+        m = max(1, min(m, K_max - posto, max(1, lim - posto)))
+        agenda.append(m)
+        posto += m
+    return agenda
+
+
+@njit(cache=True)
+def _subtrair(r, plano, inicio, tam, normas2, ks, ps, vals, redundancia):
+    """Subtrai as cópias escolhidas em ordem, cada uma com a projeção exata no resíduo
+    atual. Se a correlação de uma cópia caiu abaixo de `redundancia` x a da escolha
+    (as anteriores já explicaram aquele som), ela é descartada."""
+    g = np.zeros(ks.size)
+    ok = np.zeros(ks.size, np.bool_)
+    n = r.size
+    for i in range(ks.size):
+        k = ks[i]
+        p = ps[i]
+        L = min(tam[k], n - p)
+        o = inicio[k]
+        s = 0.0
+        for t in range(L):
+            s += r[p + t] * plano[o + t]
+        gi = s / normas2[k]
+        if abs(gi) * np.sqrt(normas2[k]) < redundancia * vals[i] or gi == 0.0:
+            continue
+        for t in range(L):
+            r[p + t] -= gi * plano[o + t]
+        g[i] = gi
+        ok[i] = True
+    return g, ok
+
+
 def matching_pursuit(trecho: np.ndarray, dic: Dicionario, hop: int, K_max: int = 32,
-                     verbose: bool = True, peso: np.ndarray | None = None) -> dict:
-    """MP "paralelo": a cada rodada escolhe, em cada fatia, a cópia (altura + posição) de
-    maior correlação normalizada com o resíduo, e subtrai as escolhidas em ordem
-    decrescente, recalculando a projeção exata no resíduo atual. A rodada r vira o posto r,
-    então a passada K = rodadas 0..K-1. Devolve {"canal","atomo","pos","ganho","rodada"}."""
-    n = trecho.shape[0]
+                     verbose: bool = True, peso: np.ndarray | None = None, M=1,
+                     bloco_s: float | None = None, separacao: int = 4,
+                     redundancia: float = 0.0, progresso=None) -> dict:
+    """MP "paralelo": a cada rodada escolhe, em cada fatia, as M cópias (altura + posição)
+    de maior correlação normalizada com o resíduo (alturas separadas por pelo menos
+    `separacao` quartos de tom) e subtrai na ordem (escolha 1 de todas as fatias, da mais
+    forte para a mais fraca; depois a escolha 2; ...), com a projeção exata no resíduo
+    atual. O posto de uma cópia é (escolhas das rodadas anteriores) + ordem, e a passada
+    K = postos 0..K-1. M pode ser uma escada (ver _agenda) para as primeiras passadas
+    usarem uma escolha por rodada (melhores) e as densas, várias (mais rápidas).
+
+    Músicas longas são processadas em blocos de `bloco_s` segundos sobre um resíduo
+    global: cada rodada passa por todos os blocos em ordem (as cópias do fim de um bloco
+    já descontam o começo do seguinte), então o resultado é o do MP sem blocos, mas a
+    memória e o tamanho do FFT não crescem com a duração. Devolve {"canal","atomo","pos","ganho",
+    "rodada"} (rodada = posto)."""
+    n, n_canais = trecho.shape
     # com ponderação: alvo e cópias passam pelo mesmo filtro (LTI), então a posição p de
     # uma cópia continua valendo; os ganhos são os da soma sem filtro
     if peso is not None:
-        alvo_w = np.stack([fftconvolve(trecho[:, c], peso) for c in range(trecho.shape[1])], 1)
+        alvo_w = np.stack([fftconvolve(trecho[:, c], peso) for c in range(n_canais)], 1)
         copias_w = [fftconvolve(c.astype(np.float64), peso) for c in dic.copias]
     else:
         alvo_w = np.asarray(trecho, dtype=np.float64)
         copias_w = [c.astype(np.float64) for c in dic.copias]
-    n_w = alvo_w.shape[0]
-    normas_w = np.array([np.linalg.norm(c) for c in copias_w])
-    nfft = sfft.next_fast_len(n_w + max(c.size for c in copias_w))
     Kd = len(dic)
+    tam = np.array([c.size for c in copias_w], dtype=np.int64)
+    inicio = np.r_[0, np.cumsum(tam)[:-1]].astype(np.int64)
+    plano = np.concatenate(copias_w)
+    normas2 = np.array([float(np.dot(c, c)) for c in copias_w])
+    inv_norma = (1.0 / np.sqrt(normas2)).astype(np.float32)
+    L_max = int(tam.max())
+
+    N = 1 + n // hop
+    meio = hop // 2
+    nf = N if not bloco_s else int(min(N, max(1, round(bloco_s * FS / hop))))
+    n_blocos = -(-N // nf)
+    nfft = sfft.next_fast_len(nf * hop + L_max, real=True)
     C = np.empty((Kd, nfft // 2 + 1), dtype=np.complex64)
     for k, c in enumerate(copias_w):
         C[k] = np.conj(sfft.rfft(c, nfft, workers=-1))
-    N = 1 + n // hop
-    meio = hop // 2
+    del copias_w
+    lote = max(1, min(32, int(2.5e8 // (nfft * 12))))
+    agenda = _agenda(M, K_max)
+    base = np.r_[0, np.cumsum(agenda)[:-1]]
+    rodadas = len(agenda)
+    prod = np.empty((lote, nfft // 2 + 1), dtype=np.complex64)
+    idx_atomo = np.arange(Kd)[:, None]
+    seg = np.zeros(nfft)
     saida = {c: [] for c in ("canal", "atomo", "pos", "ganho", "rodada")}
-    for canal in range(trecho.shape[1]):
+    total, feito = n_canais * n_blocos * rodadas, 0
+    for canal in range(n_canais):
         r = alvo_w[:, canal].copy()
-        for rodada in range(K_max):
+        for rodada in range(rodadas):
             t0 = time.time()
-            Rf = sfft.rfft(r, nfft, workers=-1).astype(np.complex64)
-            melhor = np.zeros(N)
-            bk = np.full(N, -1)
-            bp = np.zeros(N, dtype=np.int64)
-            for a in range(0, Kd, 16):
-                b = min(Kd, a + 16)
-                cc = sfft.irfft(Rf[None, :] * C[a:b], nfft, axis=1, workers=-1)[:, :n]
-                cc /= normas_w[a:b, None]
-                # posição p pertence à fatia round(p / hop)
-                tot = N * hop
-                buf = np.zeros((b - a, tot), dtype=np.float32)
-                m = min(n, tot - meio)
-                buf[:, meio:meio + m] = np.abs(cc[:, :m])
-                buf = buf.reshape(b - a, N, hop)
-                j = buf.argmax(axis=2)                      # (atomos, N)
-                v = np.take_along_axis(buf, j[..., None], axis=2)[..., 0]
-                ka = v.argmax(axis=0)
-                va = v[ka, np.arange(N)]
-                melhora = va > melhor
-                melhor[melhora] = va[melhora]
-                bk[melhora] = a + ka[melhora]
-                bp[melhora] = np.arange(N)[melhora] * hop - meio + j[ka, np.arange(N)][melhora]
-            for f in np.argsort(-melhor):
-                k = bk[f]
-                p = int(bp[f])
-                if k < 0 or melhor[f] <= 0 or p < 0 or p >= n:
-                    continue
-                cop = copias_w[k]
-                mm = min(cop.size, n_w - p)
-                g = float(np.dot(r[p:p + mm], cop[:mm])) / (normas_w[k] ** 2)
-                r[p:p + mm] -= g * cop[:mm]
-                for nome, v in (("canal", canal), ("atomo", k), ("pos", p), ("ganho", g),
-                                ("rodada", rodada)):
-                    saida[nome].append(v)
-            if verbose and (rodada + 1) % 8 == 0:
-                print(f"  MP canal {'LR'[canal]} rodada {rodada + 1}/{K_max} "
-                      f"({time.time() - t0:.1f} s/rodada)", flush=True)
-    return {k: np.array(v) for k, v in saida.items()}
+            Mr = agenda[rodada]
+            for b in range(n_blocos):
+                f0 = b * nf
+                P0 = f0 * hop - meio                # posição global da amostra local 0
+                q_ok0 = max(0, -P0)
+                q_ok1 = min(nf * hop, n - P0, (N - f0) * hop)
+                lo, hi = max(P0, 0), min(P0 + nfft, r.size)
+                seg[:] = 0.0
+                seg[lo - P0:hi - P0] = r[lo:hi]
+                Rf = sfft.rfft(seg, workers=-1).astype(np.complex64)
+                V = np.empty((Kd, nf), np.float32)
+                J = np.empty((Kd, nf), np.int64)
+                for a in range(0, Kd, lote):
+                    z = min(Kd, a + lote)
+                    _produto(Rf, C[a:z], prod[:z - a])
+                    cc = sfft.irfft(prod[:z - a], nfft, axis=1, workers=-1)
+                    V[a:z], J[a:z] = _melhor_por_quadro(cc, nf, hop, q_ok0, q_ok1, inv_norma[a:z])
+                # Mr escolhas por fatia, com alturas separadas
+                ar = np.arange(nf)
+                ordem_m, ks, qs, vals = [], [], [], []
+                for m in range(Mr):
+                    k = V.argmax(axis=0)
+                    v = V[k, ar]
+                    ok = v > 0
+                    ordem_m.append(np.full(ok.sum(), m))
+                    ks.append(k[ok])
+                    qs.append(J[k, ar][ok])
+                    vals.append(v[ok].astype(np.float64))
+                    if m + 1 < Mr:
+                        V[np.abs(idx_atomo - k[None, :]) < separacao] = 0.0
+                ordem_m, ks = np.concatenate(ordem_m), np.concatenate(ks)
+                qs, vals = np.concatenate(qs), np.concatenate(vals)
+                o = np.lexsort((-vals, ordem_m))
+                ordem_m, ks, ps, vals = ordem_m[o], ks[o], qs[o] + P0, vals[o]
+                g, ok = _subtrair(r, plano, inicio, tam, normas2, ks, ps, vals, redundancia)
+                saida["canal"].append(np.full(ok.sum(), canal))
+                saida["atomo"].append(ks[ok])
+                saida["pos"].append(ps[ok])
+                saida["ganho"].append(g[ok])
+                saida["rodada"].append(base[rodada] + ordem_m[ok])
+                feito += 1
+                if progresso is not None:
+                    progresso(feito / total)
+            if verbose and (rodada + 1) % 4 == 0:
+                print(f"  MP canal {'LR'[canal]} rodada {rodada + 1}/{rodadas} "
+                      f"({time.time() - t0:.1f} s/rodada, {n_blocos} bloco(s))", flush=True)
+    return {k: (np.concatenate(v) if v else np.zeros(0)) for k, v in saida.items()}
 
 
 def registros_mp(mp: dict, dic: Dicionario, hop: int, K: int) -> dict:

@@ -75,3 +75,33 @@ def test_matching_pursuit_diminui_residuo(tmp_path):
         reg = registros_mp(mp, d, 2048, K)
         y = sintetizar_registros(reg, d, FS, canais=1)
         assert np.sum((x - y) ** 2) < 0.2 * np.sum(x ** 2)
+
+
+def test_mp_escada_e_blocos(tmp_path):
+    """A escada de escolhas preserva as primeiras passadas, e os blocos dão o mesmo
+    resultado que o processamento de uma vez (rodadas por fora, blocos por dentro)."""
+    from um_som.motor_b import _agenda, registros_mp
+
+    assert _agenda(((6, 1), (32, 2), (64, 4)), 64) == [1] * 6 + [2] * 13 + [4] * 8
+    assert sum(_agenda(4, 30)) == 30
+    som = _som(tmp_path)
+    d = Dicionario(atomo_afinado(som), f_min=80.0, f_max=2000.0, por_oitava=12)
+    rng = np.random.default_rng(1)
+    x = np.zeros((3 * FS, 1))
+    for _ in range(12):
+        k, p = rng.integers(len(d)), rng.integers(0, 2 * FS)
+        c = d.copias[k][: 3 * FS - p]
+        x[p:p + c.size, 0] += rng.uniform(0.2, 0.6) * c
+    ref = matching_pursuit(x, d, 1024, K_max=4, verbose=False, M=1)
+    esc = matching_pursuit(x, d, 1024, K_max=4, verbose=False, M=((1, 1), (4, 3)))
+    blo = matching_pursuit(x, d, 1024, K_max=4, verbose=False, M=1, bloco_s=0.5)
+    for a, b in ((ref, esc),):
+        s0, s1 = a["rodada"] < 1, b["rodada"] < 1
+        assert np.array_equal(a["atomo"][s0], b["atomo"][s1])
+        assert np.allclose(a["ganho"][s0], b["ganho"][s1])
+    erro = {}
+    for nome, mp in (("ref", ref), ("esc", esc), ("blo", blo)):
+        y = sintetizar_registros(registros_mp(mp, d, 1024, 4), d, x.shape[0], canais=1)
+        erro[nome] = np.sum((x - y) ** 2) / np.sum(x ** 2)
+    assert erro["ref"] < 0.3 and erro["esc"] < 0.35
+    assert abs(erro["blo"] - erro["ref"]) < 0.05
