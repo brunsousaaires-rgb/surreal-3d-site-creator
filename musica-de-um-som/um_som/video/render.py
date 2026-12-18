@@ -20,26 +20,33 @@ def sobrepor_interface(frame: np.ndarray, tela: T.Tela, cena, t: float, t_total:
     T.retangulo(frame, tela, x0, y, x1, y + 3, "#8B98A8", 0.22)
     T.retangulo(frame, tela, x0, y, x0 + (x1 - x0) * min(t_total / dur_total, 1), y + 3, "#EEF1F4", 0.85)
     a = min(1.0, t / 0.4)
+    if cena.numero == 0:  # o gancho fica limpo (é a capa do vídeo)
+        return
     T.colar_texto(frame, tela, f"{cena.numero:02d}", 64, 262, "mono_m", 24, "#2FF2C8", a)
     T.colar_texto(frame, tela, f"/{n_cenas - 1:02d}", 98, 262, "mono", 24, T.TEXTO_3, a)
     if cena.rotulo:
         T.colar_texto(frame, tela, cena.rotulo, 160, 262, "sans_m", 22, T.TEXTO_2, a, espaco=0.2)
 
 
-def montar_audio(cenas) -> np.ndarray:
-    partes = []
+def montar_audio(cenas, fps: int = 60) -> np.ndarray:
+    """Cada cena começa no seu quadro; áudio além da duração da cena (cauda) se soma ao
+    começo da seguinte, para as transições não cortarem notas no meio."""
+    inicios, acum = [], 0
     for c in cenas:
+        inicios.append(int(round(acum / fps * FS)))
+        acum += c.n_quadros(fps)
+    total = int(round(acum / fps * FS))
+    y = np.zeros((total, 2))
+    for c, a0 in zip(cenas, inicios):
         a = c.audio()
-        n = int(round(c.duracao * FS))
-        seg = np.zeros((n, 2))
-        seg[: min(n, a.shape[0])] = a[:n]
-        partes.append(seg)
-    return np.concatenate(partes)
+        m = min(a.shape[0], total - a0)
+        y[a0:a0 + m] += a[:m]
+    return y
 
 
 def renderizar(cenas, tela: T.Tela, saida: Path, fps: int = 60, crf: int = 16,
                preset: str = "slow", n_cenas_total: int = 8, audio_master: np.ndarray | None = None,
-               so_quadros: list[float] | None = None) -> dict:
+               progresso=None) -> dict:
     """Renderiza as cenas em sequência. Devolve informações de áudio (LUFS, pico)."""
     saida = Path(saida)
     saida.parent.mkdir(parents=True, exist_ok=True)
@@ -47,7 +54,7 @@ def renderizar(cenas, tela: T.Tela, saida: Path, fps: int = 60, crf: int = 16,
         c.preparar()
     info = {}
     if audio_master is None:
-        bruto = montar_audio(cenas)
+        bruto = montar_audio(cenas, fps)
         audio_master, info = AU.masterizar(bruto)
     wav = saida.with_suffix(".audio.wav")
     AU.salvar(wav, audio_master)
@@ -72,6 +79,8 @@ def renderizar(cenas, tela: T.Tela, saida: Path, fps: int = 60, crf: int = 16,
                 q_total += 1
                 if q_total % 60 == 0:
                     vel = q_total / (time.time() - t_ini)
+                    if progresso is not None:
+                        progresso(q_total / total_q)
                     sys.stdout.write(f"\r  quadro {q_total}/{total_q}  ({vel:.1f} q/s)   ")
                     sys.stdout.flush()
     finally:

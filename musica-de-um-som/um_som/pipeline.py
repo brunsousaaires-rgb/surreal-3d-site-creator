@@ -21,6 +21,8 @@ class Entrada:
     duracao_s: float
     perfil: str
     saida: Path
+    nome_som: str = "um barulho de porta"   # vai no gancho: "feita com UM barulho de porta"
+    musica_titulo: str = ""                 # opcional: aparece pequeno no gancho
 
 
 def carregar_trecho(e: Entrada) -> tuple[np.ndarray, np.ndarray]:
@@ -222,3 +224,206 @@ def etapa_variacoes(e: Entrada) -> dict:
                         **{k: v for k, v in a.info.items()}} for n, a in atomos.items()}},
         ensure_ascii=False, indent=2, default=float))
     return {"metodo_final": metodo_final, "resumo": resumo, "texto": txt}
+
+
+# =============================================================================
+# Etapas 3 e 4: contact sheet (PARADA 2) e vídeo final
+# =============================================================================
+# a configuração aprovada na PARADA 1: variação 3 (átomo afinado, fatias de 21,3 ms,
+# matching pursuit com filtro de sampler e ponderação perceptual)
+VIDEO = dict(atomo="afinado", hop=1024, k_todas=64, k_musica=32, M_musica=4, versao=2)
+ESCALA_S = 7.0
+N_CENAS = 8
+
+
+@dataclass
+class DadosVideo:
+    som: object
+    atomos: dict
+    motor: object
+    passadas: dict
+    audios: dict
+    musica_reg: dict
+    musica_audio: np.ndarray
+    musica_s: float
+    inicio_s: float
+
+
+def _chave(e: Entrada) -> str:
+    import hashlib
+
+    h = hashlib.sha1()
+    for arq in (e.som, e.musica):
+        h.update(Path(arq).read_bytes())
+    h.update(json.dumps([e.inicio_s, e.duracao_s, VIDEO], sort_keys=True).encode())
+    return h.hexdigest()
+
+
+def _etapa(progresso, a: float, b: float):
+    """Converte o progresso de uma parte (0..1) no progresso total (a..b)."""
+    if progresso is None:
+        return None
+    return lambda f, texto="": progresso(a + (b - a) * float(f), texto)
+
+
+def calcular(e: Entrada, progresso=None) -> DadosVideo:
+    """Motor B no trecho (passadas 1, 6, 32, todas) e na música inteira, com cache: se os
+    arquivos e os parâmetros não mudaram, os registros salvos em atoms.npz são reusados."""
+    from .motor_b import Dicionario, MotorB
+
+    e.saida.mkdir(parents=True, exist_ok=True)
+    musica, trecho = carregar_trecho(e)
+    som, atomos = preparar_atomos(e)
+    atomo = atomos[VIDEO["atomo"]]
+    dic = Dicionario(atomo)
+    chave = _chave(e)
+    npz = e.saida / "atoms.npz"
+    B = MotorB(trecho, atomo, hop=VIDEO["hop"], metodo="mp", dic=dic, k_mp_todas=VIDEO["k_todas"],
+               verbose=False)
+    passadas = musica_reg = None
+    if npz.exists():
+        conj, meta = R.carregar_npz(npz)
+        if meta.get("chave") == chave and "trecho" in conj and "musica" in conj:
+            passadas, musica_reg = conj["trecho"], conj["musica"][0]
+            print("  registros reaproveitados de", npz)
+    if passadas is None:
+        p1 = _etapa(progresso, 0.0, 0.3)
+        print("  matching pursuit no trecho...")
+        B.progresso = (lambda f: p1(f, "montando o trecho com cópias")) if p1 else None
+        passadas = B.passadas()
+        print("  matching pursuit na música inteira...")
+        p2 = _etapa(progresso, 0.3, 1.0)
+        Bm = MotorB(musica, atomo, hop=VIDEO["hop"], metodo="mp", dic=dic, k_mp_todas=VIDEO["k_musica"],
+                    mp_M=VIDEO["M_musica"], verbose=False,
+                    progresso=(lambda f: p2(f, "montando a música inteira")) if p2 else None)
+        musica_reg = Bm.passadas(ks=(0,))[0]
+        meta = dict(motor="B", metodo="mp", chave=chave, fs=FS, hop=VIDEO["hop"],
+                    hop_s=VIDEO["hop"] / FS, atomo=atomo.nome, f_ref=atomo.f_ref,
+                    inicio_s=e.inicio_s, duracao_s=e.duracao_s, musica_s=musica.shape[0] / FS,
+                    passadas=list(PASSADAS), k_mp_todas=VIDEO["k_todas"], k_musica=VIDEO["k_musica"],
+                    som=str(e.som), musica=str(e.musica),
+                    descricao={"trecho": "o trecho do vídeo; t_inicio relativo ao início do trecho",
+                               "musica": "a música inteira; t_inicio relativo ao início da música"})
+        R.salvar_npz(npz, {"trecho": passadas, "musica": {0: musica_reg}}, meta)
+    audios = {k: B.sintetizar(reg) for k, reg in passadas.items()}
+    musica_audio = B.sintetizar(musica_reg, n_amostras=musica.shape[0])
+    return DadosVideo(som, atomos, B, passadas, audios, musica_reg, musica_audio,
+                      musica.shape[0] / FS, e.inicio_s)
+
+
+def _audio_escala(d: DadosVideo, e: Entrada, dur: float) -> np.ndarray:
+    """Áudio da cena 6: os segundos da música (reconstruída) que levam ao trecho, para a
+    cena 7 continuar a frase. Sem espaço antes do trecho, usa o que vem depois dele."""
+    y = d.musica_audio
+    n, cauda = int(round(dur * FS)), int(round(0.15 * FS))
+    a = int(round(e.inicio_s * FS))
+    if a >= n:
+        seg = y[a - n:a + cauda].copy()
+        seg[n:] *= np.linspace(1, 0, seg.shape[0] - n)[:, None]   # cruza com o trecho
+    else:
+        b = a + int(round(e.duracao_s * FS))
+        seg = y[b:b + n].copy() if y.shape[0] - b >= n else y[:n].copy()
+        r = min(int(0.6 * FS), seg.shape[0])
+        seg[-r:] *= np.linspace(1, 0, r)[:, None]
+    r = min(int(0.3 * FS), seg.shape[0])
+    seg[:r] *= np.linspace(0, 1, r)[:, None]
+    return seg
+
+
+def montar_cenas(d: DadosVideo, e: Entrada, tela) -> list:
+    from .video import cenas as C
+    from .video.abertura import CenaGancho, CenaSom
+    from .video.final import CenaAurora, CenaEscala
+
+    ctx = C.Contexto(tela, d.motor, d.passadas, d.audios, e.duracao_s, nome_som=e.nome_som)
+    ctx.extras.update(som=d.som, atomo=d.atomos[VIDEO["atomo"]], atomo_cru=d.atomos["cru"],
+                      perfil=e.perfil, musica_titulo=e.musica_titulo, musica_reg=d.musica_reg,
+                      musica_s=d.musica_s, musica_k=VIDEO["k_musica"], musica_audio=d.musica_audio,
+                      inicio_s=e.inicio_s, audio_escala=_audio_escala(d, e, ESCALA_S))
+    janela = min(6.0, e.duracao_s - 0.5)
+    return ([CenaGancho(ctx), CenaSom(ctx), C.CenaInstante(ctx)]
+            + roteiro_passadas(ctx, d.motor, janela)
+            + [CenaEscala(ctx, ESCALA_S), CenaAurora(ctx)])
+
+
+# instantes de cada cena no contact sheet
+QUADROS_CONTATO = {0: [1.1], 1: [4.4], 2: [5.9], 3: [4.2], 4: [9.4], 5: [4.6], 6: [6.4], 7: ["meio", "fim"]}
+
+
+def etapa_contato(e: Entrada, largura: int = 1080) -> Path:
+    """Um quadro por cena (dois na aurora), em resolução cheia e numa folha só."""
+    from PIL import Image, ImageDraw
+
+    from .video import render as Rn
+    from .video import tela as T
+
+    d = calcular(e)
+    tl = T.Tela(largura)
+    cenas = montar_cenas(d, e, tl)
+    pasta = e.saida / "contato"
+    pasta.mkdir(parents=True, exist_ok=True)
+    fps = 60
+    dur_total = sum(c.n_quadros(fps) for c in cenas) / fps
+    inicio, quadros = 0.0, []
+    for c in cenas:
+        c.preparar()
+        for q in QUADROS_CONTATO[c.numero]:
+            t = (c.duracao * 0.45 if q == "meio" else c.duracao - 0.25) if isinstance(q, str) else q
+            t = min(t, c.duracao - 1 / fps)
+            arq = pasta / f"cena{c.numero}_{t:05.2f}s.png"
+            Rn.quadro_png(c, tl, t, arq, inicio + t, dur_total, N_CENAS)
+            quadros.append((c, t, arq))
+        inicio += c.n_quadros(fps) / fps
+    # folha: 5 colunas x 2 linhas
+    tw, th, gap, topo, rod = 432, 768, 24, 150, 70
+    ncol = 5
+    nlin = -(-len(quadros) // ncol)
+    W = ncol * tw + (ncol + 1) * gap
+    H = topo + nlin * (th + rod) + gap
+    folha = Image.new("RGB", (W, H), (8, 11, 16))
+    dr = ImageDraw.Draw(folha)
+    f_tit, f_sub = T.fonte("serif", 64), T.fonte("mono", 22)
+    f_rot = T.fonte("sans_m", 22)
+    dr.text((gap, 28), "Uma música, um som · contact sheet", font=f_tit, fill=(238, 241, 244))
+    n_tr, n_mu = R.tamanho(d.passadas[0]), R.tamanho(d.musica_reg)
+    info = (f"som: {Path(e.som).name} · música: {Path(e.musica).name} · trecho "
+            f"{e.inicio_s:.1f}–{e.inicio_s + e.duracao_s:.1f} s · {dur_total:.1f} s de vídeo · "
+            f"{n_tr:,} cópias no trecho · {n_mu:,} na música inteira").replace(",", ".")
+    dr.text((gap, 104), info, font=f_sub, fill=(139, 152, 168))
+    for i, (c, t, arq) in enumerate(quadros):
+        x = gap + (i % ncol) * (tw + gap)
+        y = topo + (i // ncol) * (th + rod)
+        im = Image.open(arq).resize((tw, th), Image.LANCZOS)
+        folha.paste(im, (x, y))
+        rot = f"{c.numero:02d} {c.rotulo or 'GANCHO'}  ·  t = {t:.1f} s"
+        dr.text((x, y + th + 14), rot, font=f_rot, fill=(139, 152, 168))
+    destino = e.saida / "contact_sheet.png"
+    folha.save(destino)
+    print(f"contact sheet: {destino}  ({len(quadros)} quadros; originais em {pasta})")
+    return destino
+
+
+def etapa_video(e: Entrada, largura: int = 1080, fps: int = 60, preset: str = "slow",
+                crf: int = 16, nome: str = "video_final.mp4", progresso=None) -> dict:
+    """O vídeo inteiro e os arquivos de entrega em saida/."""
+    from .video import render as Rn
+    from .video import tela as T
+
+    d = calcular(e, _etapa(progresso, 0.0, 0.45))
+    # entregas de áudio: um wav por passada e a música inteira reconstruída
+    for k, y in d.audios.items():
+        AU.salvar(e.saida / f"passada_{nome_passada(k)}.wav", y)
+    AU.salvar(e.saida / "reconstrucao_musica_inteira.wav", d.musica_audio)
+    tl = T.Tela(largura)
+    cenas = montar_cenas(d, e, tl)
+    destino = e.saida / nome
+    pr = _etapa(progresso, 0.45, 1.0)
+    info = Rn.renderizar(cenas, tl, destino, fps=fps, crf=crf, preset=preset, n_cenas_total=N_CENAS,
+                         progresso=(lambda f: pr(f, "desenhando o vídeo")) if pr else None)
+    info.update(video=str(destino), copias_trecho=R.tamanho(d.passadas[0]),
+                copias_musica=R.tamanho(d.musica_reg),
+                duracao_s=sum(c.n_quadros(fps) for c in cenas) / fps)
+    (e.saida / "resumo_video.json").write_text(json.dumps(info, ensure_ascii=False, indent=2, default=float))
+    print(f"vídeo: {destino}  ({info['duracao_s']:.1f} s, {info['lufs']:.1f} LUFS, "
+          f"{info['true_peak_dbtp']:.1f} dBTP, render {info['segundos_render']:.0f} s)")
+    return info

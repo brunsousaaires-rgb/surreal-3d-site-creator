@@ -10,6 +10,7 @@ from functools import lru_cache
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+from numba import njit, prange
 from scipy.ndimage import gaussian_filter
 
 from ..config import FONTES
@@ -102,75 +103,171 @@ class Tela:
 
 
 # --------------------------------------------------------------------------- splat
-def splat(img: np.ndarray, x, y, cor, sigma_px: float) -> None:
-    """Soma partículas gaussianas (mesmo tamanho) no buffer linear `img` (H, W, 3).
+@njit(cache=True)
+def _depositar(camada, x, y, cor):
+    """Distribui cada partícula nos 4 pixels vizinhos (interpolação bilinear)."""
+    H, W, C = camada.shape
+    for i in range(x.size):
+        xi, yi = x[i], y[i]
+        if not (xi >= 0 and xi < W - 1 and yi >= 0 and yi < H - 1):
+            continue
+        x0, y0 = int(xi), int(yi)
+        fx, fy = xi - x0, yi - y0
+        w00, w01 = (1 - fx) * (1 - fy), fx * (1 - fy)
+        w10, w11 = (1 - fx) * fy, fx * fy
+        for c in range(C):
+            v = cor[i, c]
+            camada[y0, x0, c] += v * w00
+            camada[y0, x0 + 1, c] += v * w01
+            camada[y0 + 1, x0, c] += v * w10
+            camada[y0 + 1, x0 + 1, c] += v * w11
 
-    Distribui cada partícula por interpolação bilinear numa camada e depois borra a camada
-    inteira: custo O(pixels) em vez de O(partículas x núcleo).
-    """
+
+def splat(img: np.ndarray, x, y, cor, sigma_px: float) -> None:
+    """Soma partículas gaussianas (mesmo tamanho) no buffer linear `img` (H, W, 3); o pico
+    de cada uma vale a sua cor (o brilho não depende do tamanho).
+
+    Deposita as partículas numa grade (reduzida 2x ou 4x quando o núcleo é grande, já que
+    uma gaussiana larga não tem detalhe fino), borra a grade inteira e amplia somando:
+    custo O(pixels) em vez de O(partículas x núcleo)."""
     H, W, _ = img.shape
-    x = np.asarray(x, dtype=np.float32)
-    y = np.asarray(y, dtype=np.float32)
-    cor = np.asarray(cor, dtype=np.float32)
-    ok = (x >= 0) & (x < W - 1) & (y >= 0) & (y < H - 1)
-    if not np.any(ok):
+    x = np.asarray(x, dtype=np.float32).ravel()
+    y = np.asarray(y, dtype=np.float32).ravel()
+    cor = np.ascontiguousarray(np.broadcast_to(np.asarray(cor, dtype=np.float32), (x.size, 3)))
+    if x.size == 0:
         return
-    x, y, cor = x[ok], y[ok], cor[ok]
-    x0 = np.floor(x).astype(np.int64)
-    y0 = np.floor(y).astype(np.int64)
-    fx, fy = x - x0, y - y0
-    camada = np.zeros((H * W, 3), dtype=np.float32)
-    for dy, dx, w in ((0, 0, (1 - fx) * (1 - fy)), (0, 1, fx * (1 - fy)),
-                      (1, 0, (1 - fx) * fy), (1, 1, fx * fy)):
-        idx = (y0 + dy) * W + (x0 + dx)
-        for ch in range(3):
-            camada[:, ch] += np.bincount(idx, weights=cor[:, ch] * w, minlength=H * W)
-    camada = camada.reshape(H, W, 3)
-    if sigma_px > 0.35:
-        # normaliza para o pico do núcleo valer ~ 1 (brilho independe do tamanho)
-        camada = gaussian_filter(camada, sigma=(sigma_px, sigma_px, 0), mode="constant",
-                                 truncate=3.0) * (2 * np.pi * sigma_px ** 2)
-    img += camada
+    f = 1
+    while f < 4 and sigma_px / (2 * f) >= 1.2:
+        f *= 2
+    if f == 1:
+        camada = np.zeros((H, W, 3), np.float32)
+        _depositar(camada, x, y, cor)
+    else:
+        camada = np.zeros((-(-H // f) + 1, -(-W // f) + 1, 3), np.float32)
+        _depositar(camada, (x + 0.5) / f - 0.5, (y + 0.5) / f - 0.5, cor)
+    sig = sigma_px / f
+    if sig > 0.35:
+        camada = gaussian_filter(camada, sigma=(sig, sig, 0), mode="constant", truncate=3.0)
+        camada *= np.float32(2 * np.pi * sig ** 2)
+    if f == 1:
+        img += camada
+    else:
+        h, w = -(-H // f), -(-W // f)
+        _amplia_somar(img, np.ascontiguousarray(camada[:h, :w]), np.float32(1.0))
 
 
 # --------------------------------------------------------------------------- bloom
-def _reduz(img: np.ndarray, f: int) -> np.ndarray:
+@njit(parallel=True, cache=True)
+def _reduz_brilho(img, f, limiar):
+    """Média de blocos f x f de max(img - limiar, 0)."""
     H, W, C = img.shape
     h, w = H // f, W // f
-    return img[:h * f, :w * f].reshape(h, f, w, f, C).mean(axis=(1, 3))
-
-
-def _amplia(img: np.ndarray, H: int, W: int) -> np.ndarray:
-    out = np.empty((H, W, img.shape[2]), dtype=np.float32)
-    for c in range(img.shape[2]):
-        out[..., c] = np.asarray(Image.fromarray(img[..., c].astype(np.float32), mode="F")
-                                 .resize((W, H), Image.BILINEAR))
+    out = np.zeros((h, w, C), np.float32)
+    inv = np.float32(1.0 / (f * f))
+    for i in prange(h):
+        for j in range(w):
+            for c in range(C):
+                acc = np.float32(0.0)
+                for di in range(f):
+                    for dj in range(f):
+                        v = img[i * f + di, j * f + dj, c] - limiar
+                        if v > 0:
+                            acc += v
+                out[i, j, c] = acc * inv
     return out
 
 
-def bloom(img: np.ndarray, forca: float = 0.6, escalas=((4, 2.5, 0.5), (8, 3.0, 0.3), (16, 3.5, 0.2))):
-    """Bloom em 3 escalas (fator de redução, sigma na escala reduzida, peso)."""
+@njit(parallel=True, cache=True)
+def _amplia_somar(img, peq, forca):
+    """img += forca * (peq ampliada por interpolação bilinear, centros alinhados)."""
+    H, W, C = img.shape
+    h, w, _ = peq.shape
+    sy, sx = h / H, w / W
+    for i in prange(H):
+        fy = (i + 0.5) * sy - 0.5
+        y0 = int(np.floor(fy))
+        ty = fy - y0
+        y1 = min(max(y0 + 1, 0), h - 1)
+        y0 = min(max(y0, 0), h - 1)
+        for j in range(W):
+            fx = (j + 0.5) * sx - 0.5
+            x0 = int(np.floor(fx))
+            tx = fx - x0
+            x1 = min(max(x0 + 1, 0), w - 1)
+            x0 = min(max(x0, 0), w - 1)
+            for c in range(C):
+                a = peq[y0, x0, c] * (1 - tx) + peq[y0, x1, c] * tx
+                b = peq[y1, x0, c] * (1 - tx) + peq[y1, x1, c] * tx
+                img[i, j, c] += forca * (a * (1 - ty) + b * ty)
+
+
+def ampliar(peq: np.ndarray, H: int, W: int) -> np.ndarray:
+    out = np.zeros((H, W, peq.shape[2]), np.float32)
+    _amplia_somar(out, np.ascontiguousarray(peq, dtype=np.float32), np.float32(1.0))
+    return out
+
+
+def bloom(img: np.ndarray, forca: float = 0.6, escalas=((4, 2.5, 0.5), (8, 3.0, 0.3), (16, 3.5, 0.2)),
+          inplace: bool = False):
+    """Bloom em 3 escalas (fator de redução, sigma na escala reduzida, peso). As três são
+    somadas em 1/4 da resolução e ampliadas uma vez só."""
+    img = np.ascontiguousarray(img, dtype=np.float32)
     H, W, _ = img.shape
-    brilho = np.maximum(img - 0.02, 0)
-    acum = np.zeros_like(img)
-    base = _reduz(brilho, 4)
+    base = _reduz_brilho(img, 4, np.float32(0.02))
+    acum = np.zeros_like(base)
+    h, w, _ = base.shape
     for f, sig, peso in escalas:
-        pequeno = base if f == 4 else _reduz(base, f // 4)
+        pequeno = base if f == 4 else _reduz_brilho(base, f // 4, np.float32(0.0))
         pequeno = gaussian_filter(pequeno, sigma=(sig, sig, 0), mode="constant")
-        acum += peso * _amplia(pequeno, H, W)
-    return img + forca * acum
+        if f == 4:
+            acum += peso * pequeno
+        else:
+            _amplia_somar(acum, pequeno.astype(np.float32), np.float32(peso))
+    out = img if inplace else img.copy()
+    _amplia_somar(out, acum, np.float32(forca))
+    return out
+
+
+_LUT_N = 16384
+_LUT_SRGB = linear_para_srgb(np.linspace(0, 1, _LUT_N + 1)).astype(np.float32)
+
+
+@njit(parallel=True, fastmath=True, cache=True)
+def _tonemap_nb(img, expo, lut, out):
+    H, W, _ = img.shape
+    n = lut.size - 1
+    for i in prange(H):
+        for j in range(W):
+            r = max(img[i, j, 0] * expo, 0.0)
+            g = max(img[i, j, 1] * expo, 0.0)
+            b = max(img[i, j, 2] * expo, 0.0)
+            lum = max(r, max(g, b))
+            if lum < 1e-7:
+                out[i, j, 0] = lut[0]
+                out[i, j, 1] = lut[0]
+                out[i, j, 2] = lut[0]
+                continue
+            lt = 1.0 - np.exp(-lum)
+            k = lt / lum
+            r *= k
+            g *= k
+            b *= k
+            e = min(max(lum - 1.2, 0.0) / (lum + 1e-6), 0.85)
+            r += (lt - r) * e
+            g += (lt - g) * e
+            b += (lt - b) * e
+            out[i, j, 0] = lut[min(int(r * n + 0.5), n)]
+            out[i, j, 1] = lut[min(int(g * n + 0.5), n)]
+            out[i, j, 2] = lut[min(int(b * n + 0.5), n)]
 
 
 def tonemap(img: np.ndarray, exposicao: float = 1.0) -> np.ndarray:
-    """Curva suave (1 - e^-x) com leve preservação de saturação; devolve sRGB [0,1]."""
-    x = np.maximum(img * exposicao, 0)
-    lum = x.max(axis=-1, keepdims=True)
-    lum_t = 1 - np.exp(-lum)
-    y = x * (lum_t / np.maximum(lum, 1e-6))
-    # o que estoura vira branco de forma gradual (como filme)
-    estouro = np.clip(lum - 1.2, 0, None) / (lum + 1e-6)
-    y = y + (lum_t - y) * np.clip(estouro, 0, 0.85)
-    return linear_para_srgb(y).astype(np.float32)
+    """Curva suave (1 - e^-x) com leve preservação de saturação; devolve sRGB [0,1].
+    O que estoura vira branco de forma gradual (como filme)."""
+    img = np.ascontiguousarray(img, dtype=np.float32)
+    out = np.empty_like(img)
+    _tonemap_nb(img, np.float32(exposicao), _LUT_SRGB, out)
+    return out
 
 
 # --------------------------------------------------------------------------- texto

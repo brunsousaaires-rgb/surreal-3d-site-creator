@@ -76,13 +76,69 @@ class Cena:
         if legenda:
             self.legenda(frame, legenda, alfa_legenda * suave((t - 0.25) / 0.5))
 
-    def legenda(self, frame, texto: str, alfa: float, y: float = 1392) -> None:
-        """Legenda em sans, quebrando em até 2 linhas dentro da zona segura."""
+    def legenda(self, frame, texto: str, alfa: float, y: float = 1392, uma_linha: bool = False) -> None:
+        """Legenda em sans, quebrando em até 2 linhas dentro da zona segura (ou, com
+        uma_linha, numa linha só, encolhendo a fonte até caber)."""
         tl = self.tela
+        if uma_linha:
+            tam = 42.0
+            while tam > 26 and T.largura_texto(tl, texto, "sans_m", tam) > 860:
+                tam -= 1
+            T.colar_texto(frame, tl, texto, 64, y, "sans_m", tam, T.TEXTO, alfa)
+            return
         linhas = _quebrar(tl, texto, "sans_m", 42, 860)
         y0 = y - 54 * (len(linhas) - 1)
         for i, ln in enumerate(linhas):
             T.colar_texto(frame, tl, ln, 64, y0 + 54 * i, "sans_m", 42, T.TEXTO, alfa)
+
+
+def partes_nome(nome: str) -> tuple[str, str, str]:
+    """"um barulho de porta" -> ("UM", "barulho de porta", "do mesmo"). Sem artigo, usa "um"."""
+    palavras = nome.strip().split()
+    if palavras and palavras[0].lower() in ("um", "uma"):
+        art, resto = palavras[0].lower(), " ".join(palavras[1:])
+    else:
+        art, resto = "um", " ".join(palavras)
+    return art.upper(), resto, ("da mesma" if art == "uma" else "do mesmo")
+
+
+def _linhas_rico(tela, tokens, largura, tam):
+    esp = T.largura_texto(tela, " ", "serif", tam)
+    linhas, atual, larg = [], [], 0.0
+    for tok in tokens:
+        w = T.largura_texto(tela, tok[0], tok[1], tam)
+        if atual and larg + esp + w > largura:
+            linhas.append(atual)
+            atual, larg = [], 0.0
+        atual.append((tok, w))
+        larg += (esp if len(atual) > 1 else 0.0) + w
+    if atual:
+        linhas.append(atual)
+    return linhas, esp
+
+
+def texto_rico(frame, tela, tokens, x, y, largura, tam, entrelinha=1.08, alfa=1.0,
+               equilibrar=True) -> float:
+    """Texto com estilos por palavra: tokens = [(palavra, fonte, cor, alfa_extra)].
+    Quebra as linhas dentro de `largura` (equilibradas: sem uma palavra sozinha na
+    última linha); (x, y) = linha de base da primeira linha. Devolve a última linha de base."""
+    linhas, esp = _linhas_rico(tela, tokens, largura, tam)
+    if equilibrar and len(linhas) > 1:
+        lw = largura
+        while lw > largura * 0.5:
+            tent, _ = _linhas_rico(tela, tokens, lw - 10, tam)
+            if len(tent) > len(linhas):
+                break
+            lw -= 10
+            linhas = tent
+    yy = y
+    for i, ln in enumerate(linhas):
+        yy = y + i * tam * entrelinha
+        xx = x
+        for (txt, fnt, cor, a2), w in ln:
+            T.colar_texto(frame, tela, txt, xx, yy, fnt, tam, cor, alfa * a2)
+            xx += w + esp
+    return yy
 
 
 def _quebrar(tela, texto, nome, tam, largura_max):
@@ -224,8 +280,9 @@ class CenaInstante(Cena):
             brilho = 0.75 + 0.25 * suave((t - self.t_soma) / 0.3)
             T.compor(frame, np.array([0.93, 0.95, 0.97]) * brilho, m * a, tl.pi(self.x0), tl.pi(y_s))
         n_cop = len(self.idx)
+        _, resto, do_mesmo = partes_nome(ctx.nome_som)
         self.legenda(frame, ctx.extras.get("legenda_instante",
-                                           f"{n_cop} cópias do mesmo {ctx.nome_som}, cada uma no seu tom."),
+                                           f"{n_cop} cópias {do_mesmo} {resto}, cada uma no seu tom."),
                      suave((t - self.t_soma) / 0.5))
         return frame
 
@@ -360,7 +417,7 @@ class CenaPassadas(Cena):
                       T.TEXTO_2, aparece)
         por = "todas as alturas por fatia" if K == 0 else (f"{K} por fatia" if K > 1 else "1 por fatia")
         T.colar_texto(frame, tl, por.upper(), 64, 1420, "sans_m", 22, T.TEXTO_3, aparece, espaco=0.18)
-        self.legenda(frame, legenda, suave((ts - 0.3) / 0.5), y=470)
+        self.legenda(frame, legenda, suave((ts - 0.3) / 0.5), y=470, uma_linha=True)
         return frame
 
     def _eixos(self, frame, a):
