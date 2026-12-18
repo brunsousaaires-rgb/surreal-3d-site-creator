@@ -77,3 +77,88 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+# =============================================================================
+# vozes sintéticas imitando instrumentos (para testar o modo cantarolar)
+# =============================================================================
+VOGAIS = {"a": (700, 1220, 2600), "o": (500, 900, 2500), "u": (320, 800, 2300),
+          "i": (300, 2250, 2900), "e": (450, 1900, 2550)}
+
+
+def _vogal(f0_t, vogal="a", inclinacao=1.2, sopro=0.0, seed=0):
+    """Fonte glotal (harmônicos com queda 1/k^inclinação) passando por 3 formantes."""
+    from scipy.signal import butter, sosfilt
+
+    fase = 2 * np.pi * np.cumsum(f0_t) / FS
+    n_h = int(9000 / max(f0_t.max(), 50))
+    src = np.zeros_like(fase)
+    for k in range(1, n_h + 1):
+        src += np.sin(k * fase) / k ** inclinacao * (k * f0_t < 0.45 * FS)
+    y = 0.15 * src
+    for F, g in zip(VOGAIS[vogal], (1.0, 0.6, 0.35)):
+        bw = 90 + 0.06 * F
+        y += g * sosfilt(butter(2, [F - bw / 2, F + bw / 2], "bandpass", fs=FS, output="sos"), src)
+    if sopro > 0:
+        rng = np.random.default_rng(seed)
+        ar = sosfilt(butter(2, [1500, 7000], "bandpass", fs=FS, output="sos"), rng.standard_normal(y.size))
+        y = y / (np.abs(y).max() + 1e-12) + sopro * ar / (np.abs(ar).max() + 1e-12)
+    return y
+
+
+def _env(n, ataque, soltura=0.1, tau=None):
+    t = np.arange(n) / FS
+    e = np.clip(t / max(ataque, 1e-4), 0, 1)
+    if tau:
+        e = e * np.exp(-np.maximum(t - ataque, 0) / tau)
+    r = int(soltura * FS)
+    e[-r:] *= np.linspace(1, 0, r)
+    return e
+
+
+def voz_sintetica(tipo: str, seed: int = 0) -> np.ndarray:
+    """Imitação vocal sintética de um instrumento (mono, 48 kHz), com silêncio nas pontas."""
+    rng = np.random.default_rng(seed)
+    pedacos = []
+
+    def nota(f0, dur, ataque, vogal, inc=1.2, vib=(0, 0), tau=None, sopro=0.0, buzz=0.0, soltura=0.1):
+        n = int(dur * FS)
+        t = np.arange(n) / FS
+        cents = vib[1] * np.sin(2 * np.pi * vib[0] * t) * np.clip((t - 0.1) / 0.2, 0, 1)
+        y = _vogal(f0 * 2 ** (cents / 1200), vogal, inc, sopro, seed)
+        if buzz:
+            y = np.tanh(buzz * y / (np.abs(y).max() + 1e-12))
+        return y / (np.abs(y).max() + 1e-12) * _env(n, ataque, soltura, tau)
+
+    if tipo == "violino":
+        pedacos = [nota(330, 2.0, 0.14, "i", 1.1, vib=(5.8, 30))]
+    elif tipo == "flauta":
+        pedacos = [nota(523, 1.6, 0.08, "u", 2.6, vib=(5.0, 10), sopro=0.35)]
+    elif tipo == "trompete":
+        pedacos = [nota(233, 1.3, 0.02, "a", 0.6, buzz=2.5)]
+    elif tipo == "violao":
+        pedacos = [nota(f, 0.45, 0.008, "o", 1.3, tau=0.12, soltura=0.05) for f in (196, 247, 294)]
+    elif tipo == "piano":
+        pedacos = [nota(f, 0.4, 0.003, "i", 0.8, tau=0.18, soltura=0.05) for f in (392, 494, 587)]
+    elif tipo == "baixo":
+        pedacos = [nota(f, 0.5, 0.01, "u", 1.5, tau=0.2, soltura=0.05) for f in (98, 82, 110)]
+    elif tipo == "bateria":
+        from scipy.signal import butter, sosfilt
+
+        for i in range(8):
+            n = int(0.25 * FS)
+            t = np.arange(n) / FS
+            ruido = rng.standard_normal(n)
+            if i % 2 == 0:   # "tum"
+                y = np.sin(2 * np.pi * 110 * t) * np.exp(-t / 0.06) + 0.4 * ruido * np.exp(-t / 0.015)
+            else:            # "tss" / "pá"
+                y = sosfilt(butter(2, 3000, "highpass", fs=FS, output="sos"), ruido) * np.exp(-t / 0.05)
+            pedacos.append(y / np.abs(y).max())
+    elif tipo == "voz":
+        pedacos = [nota(200, 1.5, 0.05, "u", 1.4)]
+    else:
+        raise ValueError(tipo)
+    sil = np.zeros(int(0.25 * FS))
+    y = np.concatenate([sil] + [np.r_[p, np.zeros(int(0.06 * FS))] for p in pedacos] + [sil])
+    y = 0.7 * y / np.abs(y).max() + 10 ** (-60 / 20) * rng.standard_normal(y.size)
+    return y

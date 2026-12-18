@@ -40,3 +40,24 @@ def test_cenas_audio_e_contato(tmp_path):
     # segunda vez: os registros vêm do cache (atoms.npz)
     folha = etapa_contato(e, largura=216)
     assert folha.exists()
+
+
+def test_cantarolar_auto(tmp_path):
+    """Modo voz: a voz imitando um violino vira a nota-base; a cena 1 mostra o pedaço."""
+    from scripts.gerar_teste import voz_sintetica
+
+    som, mus = tmp_path / "voz.wav", tmp_path / "musica.wav"
+    AU.salvar(som, np.stack([voz_sintetica("violino", 0)] * 2, 1))
+    AU.salvar(mus, _musica())
+    e = Entrada(som, mus, 1.0, 3.0, "@teste", tmp_path / "saida", instrumento="auto")
+    d = calcular(e)
+    a = d.atomos["afinado"]
+    assert a.nome == "violino" and a.info["regiao_rotulo"] == "pedaço"
+    assert e.nome_som == "uma voz imitando um violino"
+    assert d.musica_reg["t_inicio"].size > 0
+    tl = T.Tela(216)
+    cena = montar_cenas(d, e, tl)[1]
+    cena.preparar()
+    for t in (0.5, 3.2, 5.5):
+        assert np.isfinite(cena.desenhar(t)).all()
+    assert np.abs(cena.audio()).max() > 0

@@ -21,8 +21,15 @@ class Entrada:
     duracao_s: float
     perfil: str
     saida: Path
-    nome_som: str = "um barulho de porta"   # vai no gancho: "feita com UM barulho de porta"
+    nome_som: str = ""                      # vai no gancho: "feita com UM barulho de porta"
     musica_titulo: str = ""                 # opcional: aparece pequeno no gancho
+    # cantarolar: o SOM X é uma voz imitando um instrumento. "" = modo clássico (qualquer
+    # som vira corda), "auto" = o app reconhece, ou um nome de voz.INSTRUMENTOS
+    instrumento: str = ""
+
+    def __post_init__(self):
+        if not self.nome_som and not self.instrumento:
+            self.nome_som = "um barulho de porta"
 
 
 def carregar_trecho(e: Entrada) -> tuple[np.ndarray, np.ndarray]:
@@ -129,8 +136,22 @@ NOME_METODO = {"nmf": "NMF-KL + sinal por projeção", "mp": "matching pursuit n
 def preparar_atomos(e: Entrada, pasta: Path | None = None):
     from .atomo import atomo_afinado, atomo_cru, preparar_som
 
-    som = preparar_som(e.som)
-    atomos = {"cru": atomo_cru(som), "afinado": atomo_afinado(som)}
+    if e.instrumento:
+        from . import voz as V
+
+        som = preparar_som(e.som, max_s=8.0)          # cantarolar: a voz pode ser mais longa
+        an = V.analisar(som.original)
+        inst = e.instrumento
+        if inst == "auto":
+            inst = an["reconhecido"] if an["escolhe_sozinho"] else "voz"
+        atomos = {"cru": atomo_cru(som), "afinado": V.atomo_instrumento(som, inst, an)}
+        atomos["afinado"].info["analise"] = {k: an[k] for k in (
+            "f0", "nota", "reconhecido", "confianca", "escolhe_sozinho", "probabilidades")}
+        if not e.nome_som:
+            e.nome_som = V.nome_som_padrao(inst)
+    else:
+        som = preparar_som(e.som)
+        atomos = {"cru": atomo_cru(som), "afinado": atomo_afinado(som)}
     if pasta is not None:
         AU.salvar(pasta / "som_x_preparado.wav", np.stack([som.original] * 2, 1) * 0.89)
         for nome, a in atomos.items():
@@ -255,7 +276,7 @@ def _chave(e: Entrada) -> str:
     h = hashlib.sha1()
     for arq in (e.som, e.musica):
         h.update(Path(arq).read_bytes())
-    h.update(json.dumps([e.inicio_s, e.duracao_s, VIDEO], sort_keys=True).encode())
+    h.update(json.dumps([e.inicio_s, e.duracao_s, e.instrumento, VIDEO], sort_keys=True).encode())
     return h.hexdigest()
 
 
@@ -420,7 +441,8 @@ def etapa_video(e: Entrada, largura: int = 1080, fps: int = 60, preset: str = "s
     pr = _etapa(progresso, 0.45, 1.0)
     info = Rn.renderizar(cenas, tl, destino, fps=fps, crf=crf, preset=preset, n_cenas_total=N_CENAS,
                          progresso=(lambda f: pr(f, "desenhando o vídeo")) if pr else None)
-    info.update(video=str(destino), copias_trecho=R.tamanho(d.passadas[0]),
+    info.update(video=str(destino), copias_trecho=R.tamanho(d.passadas[0]), nome_som=e.nome_som,
+                instrumento=d.atomos["afinado"].nome if e.instrumento else "",
                 copias_musica=R.tamanho(d.musica_reg),
                 duracao_s=sum(c.n_quadros(fps) for c in cenas) / fps)
     (e.saida / "resumo_video.json").write_text(json.dumps(info, ensure_ascii=False, indent=2, default=float))

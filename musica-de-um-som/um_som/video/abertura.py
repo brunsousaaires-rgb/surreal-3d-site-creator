@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import numpy as np
 
+from .. import audio as AU
 from ..config import FS
+from ..voz import INSTRUMENTOS
 from . import tela as T
 from .cenas import Cena, fmt_num, partes_nome, sai, suave, texto_rico
 
@@ -128,15 +130,25 @@ class CenaSom(Cena):
         self.pico = np.abs(x).max() + 1e-12
         self.dur = x.size / FS
         self.dur_toca = min(self.dur, self.max_s)
-        a = max(0, self.som.ataque - int(0.002 * FS))
-        self.g0, self.g1 = a / FS, a / FS + self.cru.onda.size / FS
-        self.grao_ms = self.cru.onda.size / FS * 1000
+        info = self.atomo.info
+        if "regiao" in info:        # cantarolar: o pedaço da voz que virou a nota-base
+            r0, r1 = info["regiao"]
+            self.grao = AU.rampas(x[r0:r1].copy(), 0.002, min(0.025, (r1 - r0) / FS / 3))
+            self.regiao_rot = info.get("regiao_rotulo", "ataque")
+        else:
+            r0 = max(0, self.som.ataque - int(0.002 * FS))
+            r1 = r0 + self.cru.onda.size
+            self.grao, self.regiao_rot = self.cru.onda, "ataque"
+        self.g0, self.g1 = r0 / FS, r1 / FS
+        self.grao_ms = (r1 - r0) / FS * 1000
+        self.inst = info.get("instrumento")
+        self.analise = info.get("analise", {})
         n = max(1, int(0.01 * FS))
         e = np.sqrt(np.convolve(x ** 2, np.ones(n) / n, mode="same"))
         self.env_rms = e / (e.max() + 1e-12)
         self.cols = self.tela.pi(self.X1 - self.X0)
         self.env_cheio = T.envelope_colunas(x / self.pico, self.cols)
-        self.afinado = self.atomo.nome == "afinado"
+        self.afinado = self.atomo.nome == "afinado" or self.inst is not None
         nota = self.atomo.onda[: int(0.75 * FS)]
         self.nota = nota
         self.env_nota = T.envelope_colunas(nota / (np.abs(nota).max() + 1e-12), self.cols)
@@ -153,7 +165,7 @@ class CenaSom(Cena):
         y = np.zeros((int(round(self.duracao * FS)), 2))
         x = self.x[: int(self.dur_toca * FS)]
         _colocar(y, x, self.T_PLAY, _pico(self.x))
-        _colocar(y, self.cru.onda, self.T_GRAO, _pico(self.cru.onda))
+        _colocar(y, self.grao, self.T_GRAO, _pico(self.grao))
         if self.afinado:
             _colocar(y, self.atomo.onda, self.T_NOTA, 0.6)
         return y
@@ -184,9 +196,11 @@ class CenaSom(Cena):
             _brilho_cabeca(img, tl, xb, self.Y_B + self.H_B / 2,
                            1.4 * np.exp(-tn / 0.5) * (tn < 0.75), self.cor_nota_hex)
         frame = T.tonemap(T.bloom(img, 0.9, inplace=True))
-        self.cabecalho(frame, t, "O som",
-                       sub=f"{fmt_num(self.som.duracao_s, 2)} s · ataque em "
-                           f"{fmt_num(self.som.ataque / FS * 1000, 0)} ms")
+        if self.inst and self.analise.get("nota"):
+            sub = f"{fmt_num(self.som.duracao_s, 2)} s · voz em {self.analise['nota']}"
+        else:
+            sub = f"{fmt_num(self.som.duracao_s, 2)} s · ataque em {fmt_num(self.som.ataque / FS * 1000, 0)} ms"
+        self.cabecalho(frame, t, "O som", sub=sub)
         # painel A: a onda (zoom contínuo até o ataque)
         if z <= 0.001:
             lo, hi = self.env_cheio
@@ -213,7 +227,7 @@ class CenaSom(Cena):
             for xx in (xa, xb):
                 T.retangulo(frame, tl, xx - 1, self.Y_A - 10, xx + 1, self.Y_A + self.H_A + 10, ACENTO,
                             0.8 * a_box)
-            T.colar_texto(frame, tl, f"ataque · {fmt_num(self.grao_ms, 0)} ms", xa, self.Y_A - 22,
+            T.colar_texto(frame, tl, f"{self.regiao_rot} · {fmt_num(self.grao_ms, 0)} ms", xa, self.Y_A - 22,
                           "mono_m", 24, ACENTO, a_box)
         # escala de tempo
         if z < 0.5:
@@ -228,6 +242,8 @@ class CenaSom(Cena):
         if t >= self.T_NOTA - 0.4:
             a_b = suave((t - (self.T_NOTA - 0.4)) / 0.4)
             rot = "a nota" if self.afinado else "a cópia base"
+            if self.inst and self.inst != "voz":
+                rot = f"a nota · {INSTRUMENTOS[self.inst]['rotulo']}"
             T.colar_texto(frame, tl, rot.upper(), self.X0, self.Y_B - 26, "sans_m", 22, T.TEXTO_3,
                           a_b, espaco=0.18)
             T.colar_texto(frame, tl, f"{fmt_num(self.atomo.f_ref, 1)} Hz", self.X1, self.Y_B - 24,
@@ -241,7 +257,10 @@ class CenaSom(Cena):
                 env = T.envelope_colunas(self.cru.onda / (np.abs(self.cru.onda).max() + 1e-12), self.cols)
                 mb = T.mascara_onda(env[0], env[1], tl.pi(self.H_B), 0.92, 1.3 * tl.s)
             T.compor(frame, self.cor_nota, mb * a_b, tl.pi(self.X0), tl.pi(self.Y_B))
-            if self.afinado:
+            if self.inst:
+                T.colar_texto(frame, tl, self.atomo.info.get("descricao", ""),
+                              self.X0, self.Y_B + self.H_B + 40, "mono", 20, T.TEXTO_3, a_b)
+            elif self.afinado:
                 T.colar_texto(frame, tl, f"o ataque fazendo vibrar uma corda · {fmt_num(self.grao_ms, 0)} ms "
                               f"+ {fmt_num(self.atomo.info.get('sustentacao_s', 0.6), 1)} s",
                               self.X0, self.Y_B + self.H_B + 40, "mono", 20, T.TEXTO_3, a_b)
@@ -249,11 +268,16 @@ class CenaSom(Cena):
         if t < self.T_ZOOM[0] - 0.2:
             leg, a_l = f"{self.txt_dur} Um único som.", suave((t - 0.25) / 0.4) * (1 - suave((t - (self.T_ZOOM[0] - 0.45)) / 0.25))
         elif t < self.T_NOTA - 0.2:
-            leg = f"Dele, só o ataque: {fmt_num(self.grao_ms, 0)} milissegundos."
+            parte = {"ataque": "o ataque", "pedaço": "um pedaço", "batida": "a batida"}[self.regiao_rot]
+            leg = f"Dele, só {parte}: {fmt_num(self.grao_ms, 0)} milissegundos."
             a_l = suave((t - (self.T_ZOOM[0] - 0.2)) / 0.3) * (1 - suave((t - (self.T_NOTA - 0.45)) / 0.25))
         else:
-            leg = ("Afinado numa nota. Todas as cópias saem daqui." if self.afinado
-                   else "Todas as cópias saem daqui.")
+            if self.inst and self.inst != "voz":
+                leg = f"Como {INSTRUMENTOS[self.inst]['nome']}. Todas as cópias saem daqui."
+            elif self.afinado:
+                leg = "Afinado numa nota. Todas as cópias saem daqui."
+            else:
+                leg = "Todas as cópias saem daqui."
             a_l = suave((t - (self.T_NOTA - 0.2)) / 0.3)
         self.legenda(frame, leg, a_l)
         return frame
