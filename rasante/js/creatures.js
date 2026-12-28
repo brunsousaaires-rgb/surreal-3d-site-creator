@@ -7,22 +7,23 @@ import { sitesNear, mobSpots, cave, roofed } from './places.js';
 const R = Math.random;
 // r: raio e altura do corpo | v: passo e corrida | hit: alcance, dano e intervalo da mordida | loot: [item, mínimo, máximo]
 export const KINDS = {
-  porco: { name: 'Porco', hp: 10, r: .42, h: .8, c: .5, v: [.85, 5.1], sc: [.88, 1.12], graze: .75, step: [.32, 7.5, 5.2], loot: [['carne', 1, 2]], home: 1 },
-  galinha: { name: 'Galinha', hp: 3, r: .17, h: .5, c: .3, v: [.7, 4.2], sc: [.9, 1.15], graze: 1.1, step: [.45, 15, 9], loot: [['frango', 1, 1], ['fibra', 0, 2]], home: 1 },
-  vaca: { name: 'Vaca', hp: 18, r: .62, h: 1.5, c: .9, v: [.75, 4.6], sc: [.95, 1.08], graze: .85, step: [.26, 4.2, 3], loot: [['carne', 2, 4], ['couro', 1, 2]], home: 1 },
-  veado: { name: 'Veado', hp: 8, r: .36, h: 1.3, c: .8, v: [1, 7.6], sc: [.92, 1.12], graze: 1.15, step: [.3, 4.8, 2.7], shy: 15, loot: [['carne', 1, 2], ['couro', 1, 1]] },
-  capivara: { name: 'Capivara', hp: 9, r: .34, h: .6, c: .4, v: [.7, 4.4], sc: [.9, 1.15], graze: .55, step: [.36, 10, 6], loot: [['carne', 1, 2], ['couro', 0, 1]], home: 1 },
-  cavalo: { name: 'Cavalo', hp: 24, r: .5, h: 1.7, c: 1.1, v: [1.1, 8.6], sc: [.97, 1.1], graze: 1, step: [.3, 3.4, 1.55], shy: 10, feed: 1, loot: [['carne', 1, 3], ['couro', 2, 3]] },
-  lobo: { name: 'Lobo', hp: 13, r: .34, h: .9, c: .6, v: [1.4, 6.1], sc: [.95, 1.12], graze: 0, step: [.3, 6.4, 3.6], foe: 1, see: 26, hit: [1.55, 7, 1.15], loot: [['couro', 1, 2], ['osso', 0, 1]] },
-  onca: { name: 'Onça-pintada', hp: 22, r: .38, h: .8, c: .55, v: [1.2, 6.3], sc: [1, 1.12], graze: 0, step: [.3, 6, 3.4], foe: 1, see: 24, hit: [1.65, 12, 1.4], loot: [['couro', 2, 3], ['osso', 0, 1]] },
+  porco: { name: 'Porco', b: [[.27, -.3, .25]], hp: 10, r: .42, h: .8, c: .5, v: [.85, 5.1], sc: [.88, 1.12], graze: .75, step: [.32, 7.5, 5.2], loot: [['carne', 1, 2]], home: 1 },
+  galinha: { name: 'Galinha', b: [[.14, 0, 0]], hp: 3, r: .17, h: .5, c: .3, v: [.7, 4.2], sc: [.9, 1.15], graze: 1.1, step: [.45, 15, 9], loot: [['frango', 1, 1], ['fibra', 0, 2]], home: 1 },
+  vaca: { name: 'Vaca', b: [[.38, -.75, .6]], hp: 18, r: .62, h: 1.5, c: .9, v: [.75, 4.6], sc: [.95, 1.08], graze: .85, step: [.26, 4.2, 3], loot: [['carne', 2, 4], ['couro', 1, 2]], home: 1 },
+  veado: { name: 'Veado', b: [[.25, -.5, .4]], hp: 8, r: .36, h: 1.3, c: .8, v: [1, 7.6], sc: [.92, 1.12], graze: 1.15, step: [.3, 4.8, 2.7], shy: 15, loot: [['carne', 1, 2], ['couro', 1, 1]] },
+  capivara: { name: 'Capivara', b: [[.24, -.25, .25]], hp: 9, r: .34, h: .6, c: .4, v: [.7, 4.4], sc: [.9, 1.15], graze: .55, step: [.36, 10, 6], loot: [['carne', 1, 2], ['couro', 0, 1]], home: 1 },
+  cavalo: { name: 'Cavalo', b: [[.34, -.8, .65]], hp: 24, r: .5, h: 1.7, c: 1.1, v: [1.1, 8.6], sc: [.97, 1.1], graze: 1, step: [.3, 3.4, 1.55], shy: 10, feed: 1, loot: [['carne', 1, 3], ['couro', 2, 3]] },
+  lobo: { name: 'Lobo', b: [[.2, -.5, .35]], hp: 13, r: .34, h: .9, c: .6, v: [1.4, 6.1], sc: [.95, 1.12], graze: 0, step: [.3, 6.4, 3.6], foe: 1, see: 26, hit: [1.55, 7, 1.15], loot: [['couro', 1, 2], ['osso', 0, 1]] },
+  onca: { name: 'Onça-pintada', b: [[.22, -.5, .4]], hp: 22, r: .38, h: .8, c: .55, v: [1.2, 6.3], sc: [1, 1.12], graze: 0, step: [.3, 6, 3.4], foe: 1, see: 24, hit: [1.65, 12, 1.4], loot: [['couro', 2, 3], ['osso', 0, 1]] },
+  // b: o que é sólido, em cápsulas ao longo do corpo [raio, do z da frente, ao z de trás], em metros
   // big = quantas vezes o modelo cresce; day = caça também de dia; mad = pacífico que revida; fly = quem manda nele é wyrm.js
-  bronto: { name: 'Brontossauro', big: 4.2, hp: 120, r: 1.7, h: 6, c: 5, k: 2.6, v: [1.3, 4.4], sc: [.86, 1.12], graze: .5, step: [.12, .62, .5], mad: [4.2, 16, 2], loot: [['carne', 8, 12], ['couro', 5, 8], ['osso', 3, 5]] },
-  trice: { name: 'Triceratope', big: 2.1, hp: 60, r: 1, h: 2.6, c: 1.9, k: 1.2, v: [1.1, 6.4], sc: [.9, 1.12], graze: .35, step: [.15, 1.5, 1.2], mad: [3, 18, 1.8], loot: [['carne', 4, 7], ['couro', 3, 5], ['osso', 2, 4]] },
-  rex: { name: 'Tiranossauro', big: 3.1, hp: 95, r: 1.25, h: 5, c: 3.4, k: 2, v: [1.7, 6.2], sc: [.92, 1.08], graze: 0, step: [.13, 1.05, .8], foe: 1, day: 1, see: 34, hit: [4.4, 26, 2.1], loot: [['carne', 6, 9], ['couro', 4, 6], ['osso', 4, 6]] },
-  raptor: { name: 'Velociraptor', big: 1.15, hp: 15, r: .36, h: 1.4, c: .95, v: [1.6, 6.9], sc: [.9, 1.1], graze: .2, step: [.2, 3.4, 2.1], foe: 1, day: 1, see: 22, hit: [1.75, 7, 1.2], loot: [['couro', 1, 2], ['osso', 0, 1]] },
-  dragao: { name: 'Dragão', big: 3.3, hp: 150, r: 1.9, h: 6, c: 3.8, k: 2.6, v: [2, 5], sc: [1, 1], graze: 0, step: [.12, .9, .7], fly: 1, loot: [['couro', 6, 9], ['osso', 5, 8], ['cristal', 4, 6], ['lingote', 3, 5]] },
-  draguinho: { name: 'Dragãozinho', big: .34, hp: 8, r: .3, h: .7, c: .42, v: [1, 3], sc: [.85, 1.2], graze: 0, step: [.4, 9, 6], fly: 1, loot: [['couro', 1, 1], ['cristal', 0, 1]] },
-  morto: { name: 'Morto-vivo', hp: 17, r: .33, h: 1.75, c: 1.1, v: [.7, 3.1], sc: [.95, 1.04], graze: 0, step: [.42, 3.4, 2.6], foe: 1, see: 18, hit: [1.45, 9, 1.5], loot: [['osso', 1, 2], ['ferro', 0, 1], ['fibra', 0, 2]] },
+  bronto: { name: 'Brontossauro', b: [[1.75, -2.2, 2.6]], big: 4.2, hp: 120, r: 1.7, h: 6, c: 5, k: 2.6, v: [1.3, 4.4], sc: [.86, 1.12], graze: .5, step: [.15, 1.62, .51], mad: [6, 16, 2], loot: [['carne', 8, 12], ['couro', 5, 8], ['osso', 3, 5]] },
+  trice: { name: 'Triceratope', b: [[.85, -1.9, 1.3], [.3, 1.8, 3.2]], big: 2.1, hp: 60, r: 1, h: 2.6, c: 1.9, k: 1.2, v: [1.1, 6.4], sc: [.9, 1.12], graze: .35, step: [.25, 2.8, 1.02], mad: [4.1, 18, 1.8], loot: [['carne', 4, 7], ['couro', 3, 5], ['osso', 2, 4]] },
+  rex: { name: 'Tiranossauro', b: [[.95, -1.7, .9]], big: 3.1, hp: 95, r: 1.25, h: 5, c: 3.4, k: 2, v: [1.7, 6.2], sc: [.92, 1.08], graze: 0, step: [.17, 1.5, .57], foe: 1, day: 1, see: 34, hit: [4.4, 26, 2.1], loot: [['carne', 6, 9], ['couro', 4, 6], ['osso', 4, 6]] },
+  raptor: { name: 'Velociraptor', b: [[.22, -.5, .25], [.09, .3, 1.5]], big: 1.15, hp: 15, r: .36, h: 1.4, c: .95, v: [1.6, 6.9], sc: [.9, 1.1], graze: .2, step: [.2, 5.1, 2.13], foe: 1, day: 1, see: 22, hit: [1.75, 7, 1.2], loot: [['couro', 1, 2], ['osso', 0, 1]] },
+  dragao: { name: 'Dragão', b: [[1.6, -2.4, 2.4]], big: 3.3, hp: 150, r: 1.9, h: 6, c: 3.8, k: 2.6, v: [2, 5], sc: [1, 1], graze: 0, step: [.12, .9, .7], fly: 1, loot: [['couro', 6, 9], ['osso', 5, 8], ['cristal', 4, 6], ['lingote', 3, 5]] },
+  draguinho: { name: 'Dragãozinho', b: [[.12, 0, 0]], big: .34, hp: 8, r: .3, h: .7, c: .42, v: [1, 3], sc: [.85, 1.2], graze: 0, step: [.4, 9, 6], fly: 1, loot: [['couro', 1, 1], ['cristal', 0, 1]] },
+  morto: { name: 'Morto-vivo', b: [[.26, 0, 0]], hp: 17, r: .33, h: 1.75, c: 1.1, v: [.7, 3.1], sc: [.95, 1.04], graze: 0, step: [.42, 3.4, 2.6], foe: 1, see: 18, hit: [1.45, 9, 1.5], loot: [['osso', 1, 2], ['ferro', 0, 1], ['fibra', 0, 2]] },
 };
 const VOICE = { galinha: [900, 700, .09, 'square'], vaca: [170, 120, .8, 'sawtooth'], veado: [420, 300, .2, 'triangle'], capivara: [1500, 1200, .1, 'sine'], cavalo: [760, 480, .5, 'sawtooth'], lobo: [380, 520, 1.3, 'triangle'], onca: [110, 60, .7, 'sawtooth'], bronto: [74, 46, 2.2, 'triangle'], trice: [120, 70, .8, 'sawtooth'], rex: [88, 40, 1.7, 'sawtooth'], raptor: [620, 260, .3, 'sawtooth'], dragao: [92, 44, 1.6, 'sawtooth'], draguinho: [900, 520, .15, 'sawtooth'], morto: [95, 70, 1.1, 'sawtooth'] };
 
@@ -93,8 +94,22 @@ export function makeCreatures({ G, audio, parts, support, push, drop, hurt, puff
         p.x += fx * p.sp * dt; p.z += fz * p.sp * dt; p.bump = 0; if (far < 60 || p.home || K.foe) { push(p, K.r * p.sc, K.h, around(p.x, p.z, 3, near)); if (p.bump && Math.hypot(p.x - ox, p.z - oz) < p.sp * dt * .6) p.ty += dt * (p.id & 1 ? 9 : -9); }
       }
       for (const q of L) if (q !== p && !q.dead) { const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz), r = (K.r + KINDS[q.k].r) * .95; if (d < r && d > 1e-4) { p.x += dx / d * (r - d) * .3; p.z += dz / d * (r - d) * .3; } }
-      sit(p, dt, far);
+      meet(p, K, P, dt); sit(p, dt, far);
     }
+  }
+  // bicho é obstáculo: tira um corpo de dentro dos vivos. b é quem anda (pessoa, cavalo ou carroça); devolve se encostou em algum
+  function block(b, rad, high, cap = .22) {
+    let hit = false; for (const p of L) {
+      if (p.dead) continue; const K = KINDS[p.k], ax = b.x - p.x, az = b.z - p.z; if (Math.abs(ax) > 9 || Math.abs(az) > 9 || b.y >= p.y + K.h * p.sc * .85 || b.y + high <= p.y) continue;
+      const [ox, oz] = out(p, K, ax, az, rad); if (!ox && !oz) continue; hit = true; if (K.r < .32 && !K.foe) { p.x -= ox; p.z -= oz; if (p.st !== 'foge') { p.st = 'foge'; p.w = 1; p.ty = Math.atan2(ox, oz); } continue; } // galinha sai da frente
+      const l = Math.hypot(ox, oz), m = Math.min(l, cap); b.x += ox / l * m; b.z += oz / l * m; b.bump = 1;
+    } return hit;
+  }
+  function out(p, K, ax, az, rad) { // quanto falta para o ponto sair do corpo, no chão
+    const s = Math.sin(p.yaw), c = Math.cos(p.yaw), x = ax * c - az * s, z = ax * s + az * c; let bx = 0, bz = 0, best = 0; for (const [r, z0, z1] of K.b) { const q = clamp(z, z0 * p.sc, z1 * p.sc), dz = z - q, d = Math.hypot(x, dz), e = r * p.sc + rad - d; if (e > best) { best = e; if (d > 1e-3) { bx = x / d * e; bz = dz / d * e; } else { bx = e; bz = 0; } } } return best ? [bx * c + bz * s, bz * c - bx * s] : [0, 0];
+  }
+  function meet(p, K, P, dt) { // e o bicho não passa por cima de gente: para, dá um passo atrás e procura outro rumo
+    for (const q of P) { if (q.dead || q.y >= p.y + K.h * p.sc * .85 || q.y + 1.7 <= p.y || Math.abs(q.x - p.x) > 9 || Math.abs(q.z - p.z) > 9) continue; const [ox, oz] = out(p, K, q.x - p.x, q.z - p.z, q.me && G.me.ride ? .55 : .3); if (!ox && !oz) continue; const k = K.big > 1.5 ? .25 : 1; p.x -= ox * k; p.z -= oz * k; if (p.st === 'caça') continue; p.sp *= Math.exp(-8 * dt); if (p.st === 'anda') { p.st = 'olha'; p.w = 1 + R(); } else if (p.st === 'foge') p.ty += dt * (p.id & 1 ? 5 : -5); }
   }
   function rage(p, K, dt, P) { // pacífico que apanhou: corre atrás e devolve, até passar a raiva
     p.mad -= dt; p.cool -= dt; const [q, d] = nearest(p, P); if (!q || d > 40) { p.mad = 0; return null; } p.st = 'caça'; p.ty = Math.atan2(-(q.x - p.x), -(q.z - p.z)); if (p.mad <= 0) p.st = 'anda'; if (d < K.mad[0]) { if (p.cool <= 0) { p.cool = K.mad[2]; p.bite = .001; } return 0; } return p.cool > K.mad[2] - .5 ? 0 : K.v[1];
@@ -103,5 +118,5 @@ export function makeCreatures({ G, audio, parts, support, push, drop, hurt, puff
   // no mundo de um amigo, os bichos são dele: aqui eles só seguem as posições que chegam
   function follow(dt) { for (let i = L.length - 1; i >= 0; i--) { const p = L[i], K = KINDS[p.k]; if ((p.age = (p.age || 0) + dt) > 3) { L.splice(i, 1); continue; } p.hurt = Math.max(0, p.hurt - dt * 3); const ox = p.x, oz = p.z, e = 1 - Math.exp(-9 * dt); if (Math.hypot(p.nx - p.x, p.nz - p.z) > 8) { p.x = p.nx; p.z = p.nz; p.y = p.ny; } p.x += (p.nx - p.x) * e; p.z += (p.nz - p.z) * e; const dy = ((p.ty - p.yaw) % 6.2832 + 9.4248) % 6.2832 - 3.1416; p.yaw += dy * e; p.sp += (Math.hypot(p.x - ox, p.z - oz) / dt - p.sp) * .2; p.ph += p.sp * dt * K.step[p.sp > 3 ? 2 : 1]; p.dead = p.nd ? (p.dead || 0) + dt : 0; if (K.fly) { p.fold = (p.fold ?? 1) + ((p.air ? 0 : 1) - (p.fold ?? 1)) * Math.min(1, dt * 3); p.wing = (p.wing || 0) + dt * (p.k === 'dragao' ? 3.8 : 15); if (p.blaze) { const x = p.x - Math.sin(p.yaw) * 14, z = p.z - Math.cos(p.yaw) * 14; p.fire ||= [0, 0, 0, 0]; p.fire[0] = Math.min(1, p.fire[0] + dt * 3); p.fire[1] = x; p.fire[2] = heightAt(x, z); p.fire[3] = z; } else p.fire = null; } if (p.k === 'morto') p.arm = p.sp > 1.5 ? 1.35 : .25; p.y += (p.ny - p.y) * e; } }
   wy = makeWyrms({ G, L, K: KINDS, audio, parts, support, push, hurt, ui, spawn, nearest });
-  return { spawn, strike, step, loot, voice, reset() { herd = 1; foes = 6; } };
+  return { spawn, strike, step, block, loot, voice, reset() { herd = 1; foes = 6; } };
 }

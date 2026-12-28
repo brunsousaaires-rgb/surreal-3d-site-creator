@@ -1,0 +1,2 @@
+// Tela: o jogo é sempre deitado. Com o aparelho em pé, a caixa gira 90 graus e os toques giram junto.
+export const view = { rot: false, w: 1, h: 1, fit(touch) { view.rot = touch && innerHeight > innerWidth; document.documentElement.classList.toggle('rot', view.rot); view.w = view.rot ? innerHeight : innerWidth; view.h = view.rot ? innerWidth : innerHeight; }, at: e => (view.rot ? [e.clientY, innerWidth - e.clientX] : [e.clientX, e.clientY]) };

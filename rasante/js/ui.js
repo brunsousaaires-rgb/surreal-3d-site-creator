@@ -2,16 +2,19 @@ import { ITEMS, RECIPES, PLACE } from './items.js';
 import { BAR } from './game.js';
 import { WEAR } from './skills.js';
 import { buildHud, makeHud } from './hud.js';
+import { buildMap, makeMap } from './map.js';
+import { view } from './screen.js';
 
 // Mochila, avisos e toque. O painel do jogo está em hud.js. A tela só é redesenhada quando algo muda.
 const $ = id => document.getElementById(id);
 // toque que vale mesmo com outro dedo no direcional: nesse caso o navegador não gera 'click'
+let t = -1e4; // hora do último toque atendido. Vale para todos: se o toque fecha uma tela, o 'click' que vem depois cai no botão que estava embaixo e não pode contar
 export function press(el, f) {
-  let t = -1e4; el.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') return; const r = el.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return; t = performance.now(); f(); });
+  el.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') return; const r = el.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return; t = performance.now(); f(); });
   el.addEventListener('click', () => { if (performance.now() - t > 500) f(); });
 }
 export function makeUI({ audio, icons }) {
-  buildHud(); const hud = makeHud();
+  buildHud(); buildMap(); const hud = makeHud(), map = makeMap({ audio, press, say: (...a) => ui.say(...a), onclose: () => { ui.onbag?.(false); ui.onmap?.(); } });
   let G = null, open = false, pick = null, sayT = 0; const feed = []; document.documentElement.style.setProperty('--icons', `url(${icons.url})`);
   const fire = '<svg viewBox="0 0 12 16" aria-hidden="true"><path fill="#ff7a18" d="M6.3 0c.5 3 4.7 5 4.7 9.600C11 13.2 8.7 16 6 16s-5-2.5-5-6c0-2.6 1.7-3.7 2.3-6 .9.7 1.3 1.5 1.4 2.500C5.9 5 6.5 2.7 6.3 0z"/><path fill="#ffd45a" d="M6.4 6.5c.3 1.9 2.3 2.8 2.3 5.2 0 1.9-1.2 3.3-2.7 3.300s-2.6-1.3-2.6-3c0-1.5 1-2 1.2-3.3.5.3.8.7.9 1.2.6-.9.9-2 .9-3.400z"/></svg>';
   const ic = id => `<i class="ic${id === 'tocha' ? ' lit' : ''}" style="background-position:${icons.pos(id)}">${id === 'tocha' ? fire : ''}</i>`;
@@ -26,16 +29,16 @@ export function makeUI({ audio, icons }) {
     $('recs').innerHTML = L.map(({ r, ok, near, i }) => `<li class="${ok ? 'ok' : ''}">${ic(r[0])}<div><b>${ITEMS[r[0]].name}${r[1] > 1 ? ` <em>${r[1]} un.</em>` : ''}</b><p>${Object.entries(r[2]).map(([k, n]) => `<span class="${G.count(k) >= n ? '' : 'no'}">${ic(k)}${Math.min(G.count(k), 999)}/${n}</span>`).join('')}</p>${near ? '' : `<small>${PLACE[r[3]]}</small>`}</div><button data-r="${i}" ${ok ? '' : 'disabled'}>Fazer</button></li>`).join('');
   }
   const ui = {
-    bind(g) { G = g; }, ic, get open() { return open; },
+    bind(g) { G = g; map.bind(g); }, ic, get open() { return open || map.on; }, get map() { return map; }, chart(v = !map.on) { if (v === map.on) return; if (v) { ui.bag(false); map.open(); ui.onbag?.(true); } else map.close(); },
     say(txt, sec = 2.4) { $('say').textContent = txt; $('say').className = 'show'; sayT = sec; },
     got(id, n) { const f = feed.find(x => x.id === id); if (f) { f.n += n; f.t = 2.6; } else feed.push({ id, n, t: 2.6 }); if (feed.length > 4) feed.shift(); drawFeed(); },
     chest(p) { G.box = p; ui.bag(true, p); audio.hit(500, 250, .25, .3, 2); },
-    bag(v = !open, box = null) { open = v; pick = null; G.box = box; $('bag').hidden = !v; $('hud').classList.toggle('dim', v); if (v) { sheet(); $('recs').parentNode.scrollTop = 0; } ui.onbag?.(v); },
+    bag(v = !open, box = null) { map.close(); open = v; pick = null; G.box = box; $('bag').hidden = !v; $('hud').classList.toggle('dim', v); if (v) { sheet(); $('recs').parentNode.scrollTop = 0; } ui.onbag?.(v); },
     frame(dt) {
       if (sayT > 0 && (sayT -= dt) <= 0) $('say').className = ''; let ch = false; for (let i = feed.length - 1; i >= 0; i--) if ((feed[i].t -= dt) < 0) { feed.splice(i, 1); ch = true; } if (ch) drawFeed();
-      if (G.inv) { G.inv = 0; bar(); if (open) sheet(); } hud.frame(G);
+      if (G.inv) { G.inv = 0; bar(); if (open) sheet(); } hud.frame(G); map.frame(dt);
     },
-    slow() { hud.slow(G); }, fit: (w, h) => hud.fit(w, h),
+    slow() { hud.slow(G); }, fit: (w, h) => { hud.fit(w, h); map.fit(); },
     select(i) { G.S.sel = i; G.inv = 1; },
   };
   function drawFeed() { $('feed').innerHTML = feed.map(f => `<li>${ic(f.id)}+${f.n} ${ITEMS[f.id].name}</li>`).join(''); }
@@ -51,8 +54,7 @@ export function makeUI({ audio, icons }) {
   return ui;
 }
 
-// Tela: o jogo é sempre deitado. Com o aparelho em pé, a caixa gira 90 graus e os toques giram junto.
-export const view = { rot: false, w: 1, h: 1, fit(touch) { view.rot = touch && innerHeight > innerWidth; document.documentElement.classList.toggle('rot', view.rot); view.w = view.rot ? innerHeight : innerWidth; view.h = view.rot ? innerWidth : innerHeight; }, at: e => (view.rot ? [e.clientY, innerWidth - e.clientX] : [e.clientX, e.clientY]) };
+export { view };
 
 // Toque: metade esquerda anda, metade direita olha; os botões também deixam olhar enquanto seguram
 export function makeInput(G, { live, ontap }) {

@@ -84,7 +84,7 @@ async function boot() {
 
   // ---------- estado da partida
   let mode = 'title', t = 0, orb = 0, fade = 0, fpsOn = store.get('fps', true); const live = () => mode === 'play' && !ui.open;
-  const OWN = ['hp', 'food', 'inv', 'sel', 'got', 'made', 'put', 'step', 'slept', 'snow', 'home', 'temp', 'wear', 'fish', 'crop', 'rode', 'hauled', 'x', 'y', 'z', 'yaw', 'pitch']; let guest = '';
+  const OWN = ['hp', 'food', 'inv', 'sel', 'got', 'made', 'put', 'step', 'slept', 'snow', 'home', 'temp', 'wear', 'fish', 'crop', 'rode', 'hauled', 'flags', 'x', 'y', 'z', 'yaw', 'pitch']; let guest = '';
   function save() { if (mode === 'title') return true; const all = G.save(), ok = net.host ? !guest || store.set('visita.' + guest, Object.fromEntries(OWN.map(k => [k, all[k]]))) : store.set('mundo', all); // na casa de um amigo, só a própria mochila é guardada, e à parte
     if (!ok && !save.told) { save.told = 1; ui.say('Este navegador não deixou guardar o mundo', 4); } return ok; }
   input = makeInput(G, { live, ontap: () => { audio.start(); G.look(3.8); G.act(); } });
@@ -178,7 +178,7 @@ async function boot() {
     if (dt > 0) amb.step(dt, G.t, C, { night, sky: G.sky, bio: U.uBio.value, under: places.under, dry: G.dry, parts, audio, camV: tmp.copy(C).sub(prev).divideScalar(dt).clampLength(0, 40) }); pipe.P.uFlash.value = amb.flash; if (dt > 0) weather.uCamV.value.copy(C).sub(prev).divideScalar(dt).clampLength(0, 12); prev.copy(C); const b = U.uBio.value; drift.x += dt * mix(.7, 4, b); drift.y -= dt * mix(.1, 2.2, b); drift.z += dt * mix(.4, 2.4, b); const wr = (v, m) => ((v % m) + m) % m; weather.uDrift.value.set(wr(drift.x - C.x, 44), wr(drift.y - C.y, 20), wr(drift.z - C.z, 52)); weather.uCamV.value.x -= mix(.7, 4, b); weather.uCamV.value.y += 2.2 * b;
     hills.position.set(C.x, 0, C.z); water.position.set(C.x, 0, C.z); water.visible = terrain.lake < 700;
     const dark = me.sleep ? 1 - smooth(.3, 1.3, me.sleep) + smooth(1.6, 2.7, me.sleep) : me.dead ? 1 - smooth(1.2, 2.4, me.dead) : 1; fade = Math.min(1, fade + dt * 1.6); pipe.P.uFade.value = Math.min(fade, dark); pipe.P.uHurt.value = Math.max(me.hurt * .7, run && S.hp < 22 ? .22 + .1 * Math.sin(t * 4) : 0); pipe.P.uCold.value = run ? -Math.sign(S.temp) * smooth(.3, 1, Math.abs(S.temp)) : 0;
-    foc.set(C.x + dx * 26, S.y + 2, C.z + dz * 26); pipe.render(cam, mode === 'pause' ? 1 : dt, { focus: foc, lake: water.visible && places.under < .5 && terrain.lake < 130 && terrain.wet(cam), hide: [water, props.cuts.mesh, parts.mesh, weather.mesh, fire.mesh, line, ...amb.hide, ...Object.values(hand).map(h => h.m), ...Object.values(H).map(h => h.m)] });
+    foc.set(C.x + dx * 26, S.y + 2, C.z + dz * 26); if (!ui.map.on) pipe.render(cam, mode === 'pause' ? 1 : dt, { focus: foc, lake: water.visible && places.under < .5 && terrain.lake < 130 && terrain.wet(cam), hide: [water, props.cuts.mesh, parts.mesh, weather.mesh, fire.mesh, line, ...amb.hide, ...Object.values(hand).map(h => h.m), ...Object.values(H).map(h => h.m)] });
     if (run) { if ((slowT -= dt) < 0) { slowT = .1; ui.slow(); } if ((saveT -= dt) < 0) { saveT = 15; save(); } } ui.frame(dt); audio.update(run && document.visibilityState === 'visible', dt, { snow: b, night, fire: near, rain: amb.rain || 0, dry: !!G.dry, under: places.under }); net.step(dt, !run); labels();
   }
 
@@ -207,8 +207,8 @@ async function boot() {
   }); ui.join = k => { $('bPlay').textContent = `Entrando… ${Math.round(k * 100)}%`; };
   function drawPals() { $('openRow').hidden = !net.on || !!net.host; const b = $('bOpen'); b.textContent = net.open ? 'Sim' : 'Não'; b.setAttribute('aria-pressed', net.open); const n = net.members.size, p = $('palT'); p.hidden = !net.on; p.textContent = n ? `Com você agora: ${[...net.members.keys()].map(net.name).join(', ')}.` : 'Para chamar alguém, compartilhe esta página pelo menu do Claude. O mundo aparece no menu do jogo da pessoa.'; }
   net.open = store.get('aberto', true); on('bOpen', () => { net.open = !net.open; store.set('aberto', net.open); drawPals(); });
-  press($('bPause'), () => { audio.start(); pause(); }); press($('bGear'), () => { audio.start(); pause(true); }); on('bSet', () => $('pause').classList.remove('brief')); on('bBack', play); on('bMenu', title); ui.onbag = () => input.clear();
-  addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (e.repeat) return; if (k === 'e' && mode === 'play') { ui.bag(); if (ui.open) document.exitPointerLock?.(); } if (k === 'escape' || k === 'p') { if (ui.open) ui.bag(false); else if (mode === 'pause') play(); else pause(); } });
+  press($('bPause'), () => { audio.start(); pause(); }); press($('bGear'), () => { audio.start(); pause(true); }); on('bSet', () => $('pause').classList.remove('brief')); on('bBack', play); on('bMenu', title); ui.onbag = () => input.clear(); ui.onmap = () => { pipe.cut(); save(); };
+  addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (e.repeat) return; if (k === 'e' && mode === 'play') { ui.bag(); if (ui.open) document.exitPointerLock?.(); } if (k === 'm' && mode === 'play') { ui.chart(); if (ui.open) document.exitPointerLock?.(); } if (k === 'escape' || k === 'p') { if (ui.open) ui.bag(false); else if (mode === 'pause') play(); else pause(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.update(false, 0, {}); } }); addEventListener('pagehide', save); addEventListener('blur', () => input.clear());
   on('bSound', () => { audio.mute(!audio.muted); store.set('mute', audio.muted); drawSound(); });
   function drawSound() { const b = $('bSound'); b.textContent = audio.muted ? 'Desligado' : 'Ligado'; b.setAttribute('aria-pressed', !audio.muted); }
@@ -218,7 +218,7 @@ async function boot() {
   $('fx').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i; fxOn[i] = !fxOn[i]; b.setAttribute('aria-pressed', fxOn[i]); store.set('fx', fxOn); });
   const drawFps = () => { $('bFps').textContent = fpsOn ? 'Ligado' : 'Desligado'; $('bFps').setAttribute('aria-pressed', fpsOn); $('fps').hidden = !fpsOn; }; on('bFps', () => { fpsOn = !fpsOn; store.set('fps', fpsOn); drawFps(); });
   if (document.fullscreenEnabled) { $('fullRow').hidden = false; on('bFull', () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().then(() => screen.orientation?.lock?.('landscape')?.catch?.(() => {}))).catch(() => { $('fullRow').hidden = true; }); }); document.addEventListener('fullscreenchange', () => { $('bFull').textContent = document.fullscreenElement ? 'Sair' : 'Entrar'; }); }
-  if (!touch) $('help').textContent = 'W A S D andam, o mouse olha. Clique bate, F usa, Espaço pula, E abre a mochila, Esc pausa.';
+  if (!touch) $('help').textContent = 'W A S D andam, o mouse olha. Clique bate, F usa, Espaço pula, E abre a mochila, M abre o mapa, Esc pausa.';
   drawSound(); drawQual(); drawFps();
 
   // Mantém 60 quadros: mede blocos de quadros e troca de nível. Se baixar não ajuda, o limite não é a placa de vídeo e ele volta.
