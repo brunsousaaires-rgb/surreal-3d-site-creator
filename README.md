@@ -45,4 +45,5 @@ O projeto está configurado para deploy contínuo na [Vercel](https://vercel.com
 ## Outros projetos neste repositório
 
 - [`baba-eletronica/`](baba-eletronica/README.md) — **Ninar**, babá eletrônica privada (PWA com vídeo P2P cifrado de ponta a ponta, detecção de choro, visão noturna e sons de ninar). Projeto independente, com deploy próprio.
+- [`rasante/`](rasante/README.md) — **Rasante**, jogo de corrida 3D com jet-ski flutuante, da terra vermelha até a nevasca, com 12 efeitos gráficos que ligam e desligam. Abre no navegador, sem instalação nem etapa de build.
 - [`ultra-hd/`](ultra-hd/README.md) — **Ultra HD**, nitidez com IA para fotos em lote ou direto de uma câmera Sony pelo cabo USB ou pelo Wi-Fi (captura vinculada; o Wi-Fi usa o app Android **Ponte**, em `ultra-hd/android/`), rodando na GPU do celular (WebGPU). Nenhuma foto sai do aparelho. Publicado junto com o Ninar no GitHub Pages, em `/ultra-hd/`.
