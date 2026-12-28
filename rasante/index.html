@@ -16,21 +16,22 @@
 <div id="hud" hidden>
   <div class="top">
     <p id="pos"><b id="posN">6</b><span id="posT">º de 6</span></p>
-    <div id="route" aria-hidden="true"><span>Terra</span><i><u id="dot"></u></i><span>Neve</span></div>
+    <div id="route" aria-hidden="true"><i><u id="dot"></u></i></div>
     <button id="bPause" class="sq" aria-label="Pausar"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
   </div>
   <p id="clock">0:00,0</p>
-  <p id="speed"><b id="kmh">0</b> km/h</p>
-  <button id="bBrake" class="round" aria-label="Freio">Freio</button>
-  <button id="bTurbo" class="round" aria-label="Turbo"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45"/><circle id="ring" cx="50" cy="50" r="45" pathLength="100"/></svg><span>Turbo</span></button>
+  <p id="speed"><b id="kmh">0</b><span>km/h</span></p>
+  <button id="bBrake" class="pad" aria-label="Freio"><span>Freio</span></button>
+  <button id="bTurbo" class="pad" aria-label="Turbo"><u id="ring"></u><span>Turbo</span></button>
 </div>
+<p id="fps" hidden></p>
 <p id="big" aria-live="polite"></p>
 <div id="cap" hidden><b id="capN">1</b><p><strong id="capA"></strong><span id="capB"></span></p><button id="bCap">Parar</button></div>
 
 <section id="menu" class="sheet">
   <div>
     <h1>Rasante</h1>
-    <p>Jet-ski flutuante, da terra vermelha até a nevasca. São 8 km contra cinco rivais.</p>
+    <div id="tracks" role="group" aria-label="Escolha a pista"></div>
     <nav>
       <button id="bRace" class="go" disabled>Preparando a pista…</button>
       <button id="bFree" disabled>Passeio livre</button>
@@ -47,6 +48,7 @@
     <nav><button id="bBack" class="go">Continuar</button><button id="bAgain">Recomeçar</button><button id="bMenu">Sair para o menu</button></nav>
     <div class="set"><span id="qL">Qualidade</span><div role="group" aria-labelledby="qL" id="qual"></div></div>
     <div class="set"><span id="sL">Som</span><div role="group" aria-labelledby="sL"><button id="bSound" aria-pressed="true">Ligado</button></div></div>
+    <div class="set"><span id="pL">Mostrar FPS</span><div role="group" aria-labelledby="pL"><button id="bFps" aria-pressed="false">Desligado</button></div></div>
     <div class="set" id="fullRow" hidden><span id="tL">Tela cheia</span><div role="group" aria-labelledby="tL"><button id="bFull">Entrar</button></div></div>
     <h3>Os 12 comandos do gráfico</h3>
     <ol id="fx"></ol>
@@ -56,8 +58,10 @@
 <section id="end" class="sheet" hidden>
   <div>
     <h2 id="endT"></h2>
+    <p id="endS"></p>
     <dl><div><dt>Tempo</dt><dd id="endTime"></dd></div><div><dt>Máxima</dt><dd id="endV"></dd></div><div><dt>Melhor tempo</dt><dd id="endB"></dd></div></dl>
-    <nav><button id="bAgain2" class="go">Correr de novo</button><button id="bOn">Seguir na neve</button><button id="bMenu2">Menu</button></nav>
+    <ol id="rank"></ol>
+    <nav><button id="bAgain2" class="go">Correr de novo</button><button id="bOn">Seguir em frente</button><button id="bMenu2">Menu</button></nav>
   </div>
 </section>
 <section id="err" class="sheet solid" hidden><div><h2>O jogo não abriu</h2><p id="errT"></p></div></section>

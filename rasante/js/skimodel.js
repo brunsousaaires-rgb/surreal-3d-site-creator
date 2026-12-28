@@ -171,7 +171,7 @@ export const skiDepthMaterial = () => new T.ShaderMaterial({
   fragmentShader: 'void main(){ gl_FragColor=vec4(1.); }', colorWrite: false,
 });
 
-// Chamas dos propulsores e facho dos faróis dos rivais: luz somada, sem escrever no alfa
+// Chamas dos propulsores: luz somada, sem escrever no alfa
 export const ADD = { transparent: true, depthWrite: false, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.OneFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor };
 export function flameGeometry() {
   const S = new Sculpt();
@@ -183,14 +183,17 @@ export function flameMaterial(U, color) {
     ...ADD, side: T.DoubleSide, uniforms: { ...U, uThrust: { value: 0 }, uFlame: { value: new T.Color(color) } },
     vertexShader: `uniform float uThrust,uTime; varying float vT; varying vec3 vN,vV; varying vec3 vP; void main(){ vec3 p=position; float z0=abs(p.x)>.4?1.34:1.54; float t=max(0.,p.z-z0); vT=t; p.z=z0+t*(.35+uThrust*1.9)*(1.+.12*sin(uTime*61.+p.x*9.)); vec4 mv=modelViewMatrix*vec4(p,1.); vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz); vP=p; gl_Position=projectionMatrix*mv; }`,
     fragmentShader: `uniform sampler2D uNoise; uniform float uTime,uThrust; uniform vec3 uFlame; varying float vT; varying vec3 vN,vV,vP;
-void main(){ float f=.34+.66*pow(abs(dot(normalize(vN),normalize(vV))),1.6); float n=texture2D(uNoise,vec2(vP.x*.7+vP.y,vT*.5-uTime*3.1)).r;
+void main(){ float f=.34+.66*pow(clamp(abs(dot(normalize(vN),normalize(vV))),0.,1.),1.6); float n=texture2D(uNoise,vec2(vP.x*.7+vP.y,vT*.5-uTime*3.1)).r;
   float dia=.72+.5*pow(.5+.5*cos(vT*26.),3.)*uThrust; float a=f*exp(-vT*3.4)*(.45+n*.9)*dia;
   vec3 c=mix(uFlame,vec3(1.,.95,.9),exp(-vT*7.)*f); gl_FragColor=vec4(c*a*(1.4+uThrust*5.),0.); }` });
 }
-export function beamGeometry() { const g = new T.CylinderGeometry(.08, 2.1, 15, 20, 1, true); g.translate(0, -7.5, 0); g.rotateX(Math.PI / 2); g.translate(0, .67, -1.45); return g; }
-export function beamMaterial(U) {
-  return new T.ShaderMaterial({
-    ...ADD, side: T.DoubleSide, uniforms: { ...U },
-    vertexShader: `varying float vT; varying vec3 vN,vV; void main(){ vT=(-1.45-position.z)/15.; vec4 mv=modelViewMatrix*vec4(position,1.); vN=normalMatrix*normal; vV=-mv.xyz; gl_Position=projectionMatrix*mv; }`,
-    fragmentShader: `uniform float uFx[12]; uniform float uHead; varying float vT; varying vec3 vN,vV; void main(){ float f=pow(abs(dot(normalize(vN),normalize(vV))),2.2); gl_FragColor=vec4(vec3(1.,.92,.78)*f*pow(1.-vT,2.2)*.16*uHead*uFx[9],0.); }` });
+
+// Versão com menos triângulos: junta os vértices que caem na mesma célula. Serve para rivais ao longe e para a sombra.
+export function simplify(g, cell) {
+  const P = g.attributes.position, N = g.attributes.normal, M4 = g.attributes.aMat, map = new Map(), to = [], keep = [];
+  for (let i = 0; i < P.count; i++) { const q = v => Math.round(v / cell), k = [q(P.getX(i)), q(P.getY(i)), q(P.getZ(i)), M4.getW(i), Math.round(N.getX(i)), Math.round(N.getY(i)), Math.round(N.getZ(i))].join(); if (!map.has(k)) { map.set(k, keep.length); keep.push(i); } to.push(map.get(k)); }
+  const cellOf = i => [P.getX(i), P.getY(i), P.getZ(i)].map(v => Math.round(v / cell)).join(), cs = keep.map(cellOf), idx = [], I = g.index.array, seen = new Set();
+  for (let i = 0; i < I.length; i += 3) { const a = to[I[i]], b = to[I[i + 1]], c = to[I[i + 2]]; if (cs[a] === cs[b] || cs[b] === cs[c] || cs[a] === cs[c]) continue; const k = [a, b, c].sort().join(); if (seen.has(k)) continue; seen.add(k); idx.push(a, b, c); }
+  const o = new T.BufferGeometry(); o.setIndex(idx); for (const n in g.attributes) { const A = g.attributes[n], z = A.itemSize, v = new Float32Array(keep.length * z); keep.forEach((s, d) => { for (let j = 0; j < z; j++) v[d * z + j] = A.array[s * z + j]; }); o.setAttribute(n, new T.BufferAttribute(v, z)); }
+  return o;
 }

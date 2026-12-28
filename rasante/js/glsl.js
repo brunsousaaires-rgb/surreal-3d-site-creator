@@ -1,35 +1,42 @@
 // Trechos de GLSL que todos os materiais compartilham.
 // uFx[i] é o interruptor do comando i+1 da lista: 0 desligado, 1 ligado (e a transição entre os dois).
 export const COMMON = /* glsl */`
-uniform float uTime, uTod, uBio, uFogK, uHead, uLite;
+uniform float uTime, uTod, uBio, uFogK, uHead;
 uniform vec3 uAnchor, uSunDir, uSunCol, uHeadPos, uHeadDir, uGlowPos, uGlowCol;
 uniform sampler2D uEnv, uNoise, uNorm;
 uniform float uFx[12];
 uniform highp sampler2DShadow uShadow;
 uniform mat4 uShadowMat;
-uniform vec2 uShadowRad;
+uniform vec2 uShadowRad,uSnow;
+#define bioAt(s) smoothstep(uSnow.x,uSnow.y,s)
 #define sat(x) clamp(x,0.,1.)
 const float PI=3.14159265;
 vec2 envUv(vec3 d){ return vec2(atan(d.z,d.x)/(2.*PI)+.5, asin(clamp(d.y,-1.,1.))/PI+.5); }
 vec3 env(vec3 d,float lod){ return textureLod(uEnv,envUv(d),lod).rgb; }
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 
-// 6. Sombras suaves: disco de amostras girado por pixel sobre comparação por hardware
+// 6. Sombras suaves: disco de amostras sobre comparação por hardware. No modo leve, quatro amostras fixas.
+vec4 shadowUv(vec3 P,vec3 N){
+  vec3 q=(uShadowMat*vec4(P-uAnchor+N*.14,1.)).xyz; vec2 e=abs(q.xy-.5);
+  return vec4(q,q.z>1.?0.:smoothstep(.5,.44,max(e.x,e.y)));
+}
+#ifndef VERT
 float shadowAt(vec3 P,vec3 N){
   float fx=uFx[5]; if(fx<.01) return 1.;
-  vec3 r=P-uAnchor+N*.14;
-  vec3 q=(uShadowMat*vec4(r,1.)).xyz;
-  vec2 e=abs(q.xy-.5);
-  float edge=smoothstep(.5,.44,max(e.x,e.y));
-  if(edge<=0.||q.z>1.) return 1.;
-  float a=ign(gl_FragCoord.xy)*6.283, s=0.;
-  float n=uLite>.5?4.:7.;
-  for(float i=0.;i<n;i++){
-    float rr=sqrt((i+.5)/n), t=a+i*2.39996;
-    s+=texture(uShadow,vec3(q.xy+vec2(cos(t),sin(t))*rr*uShadowRad,q.z-.0011));
-  }
-  return mix(1.,s/n,edge*fx);
+  vec4 q=shadowUv(P,N); if(q.w<=0.) return 1.;
+  float s=0.; float z=q.z-.0011;
+#ifdef LITE
+  vec2 r=uShadowRad*.62;
+  s=texture(uShadow,vec3(q.xy+vec2(-.4,-1.)*r,z))+texture(uShadow,vec3(q.xy+vec2(1.,-.4)*r,z))+texture(uShadow,vec3(q.xy+vec2(.4,1.)*r,z))+texture(uShadow,vec3(q.xy+vec2(-1.,.4)*r,z)); s*=.25;
+#else
+  float a=ign(gl_FragCoord.xy)*6.283;
+  for(float i=0.;i<7.;i++){ float rr=sqrt((i+.5)/7.), t=a+i*2.39996; s+=texture(uShadow,vec3(q.xy+vec2(cos(t),sin(t))*rr*uShadowRad,z)); }
+  s/=7.;
+#endif
+  return mix(1.,s,q.w*fx);
 }
+#endif
+float shadow1(vec3 P){ vec4 q=shadowUv(P,vec3(0.)); return mix(1.,texture(uShadow,vec3(q.xy,q.z-.0011)),q.w*uFx[5]); }
 
 vec3 fogColor(vec3 d){ // interpolação suavizada: a bilinear comum deixaria faixas verticais na névoa
   vec2 z=vec2(64.,32.), u=envUv(normalize(vec3(d.x,.05+max(d.y,0.)*.5,d.z)))*z+.5, i=floor(u), f=u-i; f=f*f*f*(f*(f*6.-15.)+10.);
@@ -37,7 +44,7 @@ vec3 fogColor(vec3 d){ // interpolação suavizada: a bilinear comum deixaria fa
 }
 vec3 applyFog(vec3 c,vec3 P){
   vec3 d=P-cameraPosition; float l=length(d);
-  float f=1.-exp(-pow(l*uFogK,1.45));
+  float f=1.-exp(-pow(l*uFogK+1e-5,1.45));
   f*=mix(1.,exp(-max(P.y-14.,0.)*.018),.7);
   return mix(c,fogColor(d/l),f);
 }
@@ -70,7 +77,7 @@ vec3 lit(vec3 P,vec3 N,vec3 V,vec3 alb,float ro,float me,float ao,float sh,float
   float d=nh*nh*(a2-1.)+1.;
   float D=a2/(PI*d*d), k=ro*ro*.5+.0001;
   float G=.25/((dl*(1.-k)+k)*(nv*(1.-k)+k));
-  vec3 F=F0+(1.-F0)*pow(1.-vh,5.);
+  vec3 F=F0+(1.-F0)*pow(sat(1.-vh),5.);
   col+=min(D*G,40.)*F*uSunCol*sh*dl;
   vec4 c0=vec4(-1.,-.0275,-.572,.022), c1=vec4(1.,.0425,1.04,-.04);
   vec4 r=ro*c0+c1; float a004=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
@@ -88,7 +95,7 @@ vec3 skyColor(vec3 d,bool disc){
   float t=sat(uTod), night=smoothstep(.72,1.2,uTod);
   float y=max(d.y,0.);
   float mu=max(dot(d,uSunDir),0.);
-  float side=.5+.5*dot(normalize(d.xz+1e-4),normalize(uSunDir.xz));
+  float side=sat(.5+.5*dot(normalize(d.xz+1e-4),normalize(uSunDir.xz)));
   vec3 zen=mix(vec3(.13,.27,.56),vec3(.07,.10,.30),t);
   zen=mix(zen,vec3(.012,.02,.06),night);
   vec3 horA=mix(vec3(.62,.56,.55),vec3(.34,.33,.52),t), horB=mix(vec3(1.12,.60,.28),vec3(1.2,.42,.27),t);
