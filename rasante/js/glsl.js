@@ -1,7 +1,7 @@
 // Trechos de GLSL que todos os materiais compartilham.
 // uFx[i] é o interruptor do comando i+1 da lista: 0 desligado, 1 ligado (e a transição entre os dois).
 export const COMMON = /* glsl */`
-uniform float uTime, uTod, uBio, uFogK;
+uniform float uTime, uTod, uBio, uFogK, uFill; // uFill: luz do céu reforçada à noite, para dar para jogar
 uniform vec3 uAnchor, uSunDir, uSunCol;
 uniform vec4 uLamp[4]; // tochas e fogueiras mais próximas: posição e força
 uniform sampler2D uEnv, uNoise, uNorm;
@@ -57,7 +57,7 @@ vec3 lit(vec3 P,vec3 N,vec3 V,vec3 alb,float ro,float me,float ao,float sh,float
   ro=mix(.92,clamp(ro,.05,1.),uFx[2]); me*=uFx[2];
   ao=mix(1.,ao,uFx[3]);
   float nl=dot(N,L), dl=max(nl,0.), nv=max(dot(N,V),.02);
-  vec3 amb=env(normalize(N+vec3(0.,.25,0.)),6.)*ao*mix(1.38,1.,sat(uTod));
+  vec3 amb=env(normalize(N+vec3(0.,.25,0.)),6.)*ao*mix(1.38,1.,sat(uTod))*uFill;
   vec3 dif=uSunCol*sh*dl+amb;
   // 8. Dispersão de luz: o sol entra pela neve (ou pela folha) e sai do outro lado
   float t=trans*uFx[7];

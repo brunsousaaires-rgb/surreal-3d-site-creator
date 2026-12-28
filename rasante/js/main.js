@@ -7,7 +7,8 @@ import { makeParticles, makeWeather } from './particles.js';
 import { makePipeline } from './pipeline.js';
 import { makeAudio } from './audio.js';
 import { buildModels, buildPig, buildHand, objMaterials, Batch, makeFire, makeIcons } from './models.js';
-import { makeGame, cycle, SLOTS } from './game.js';
+import { makeGame, SLOTS } from './game.js';
+import { brasilia } from './clock.js';
 import { makeUI, makeInput, view, press } from './ui.js';
 import { ITEMS } from './items.js';
 import { clamp, mix, smooth, heightAt, biome, SNOW } from './world.js';
@@ -15,7 +16,7 @@ import { clamp, mix, smooth, heightAt, biome, SNOW } from './world.js';
 const $ = id => document.getElementById(id);
 const FX = [
   ['Ruído procedural', 'o papel branco vira terra e neve'], ['Mapa de normais', 'relevo no chão, na casca e na pedra'], ['Mapa de rugosidade', 'a água brilha, a terra não'],
-  ['Oclusão de ambiente', 'sombra debaixo das árvores'], ['Céu HDRI', 'o dia nasce, passa e anoitece'], ['Sombras suaves', 'a árvore deita no chão'],
+  ['Oclusão de ambiente', 'sombra debaixo das árvores'], ['Céu HDRI', 'dia, tarde e noite na hora de Brasília'], ['Sombras suaves', 'a árvore deita no chão'],
   ['Reflexo planar', 'o lago vira espelho'], ['Dispersão de luz', 'a folha e a neve acendem por dentro'], ['Partículas', 'lascas, poeira e neve no ar'],
   ['Luz volumétrica', 'raios de sol entre os troncos'], ['Desfoque de movimento', 'leve, só ao virar rápido'], ['Correção de cor', 'o jogo vira filme'],
 ];
@@ -43,7 +44,7 @@ function boot() {
   const lv0 = store.get('lv.' + qName, QUAL[qName][1]); let level = clamp(lv0, QUAL[qName][2], LOW), q = LEVELS[level];
   const V3 = (x = 0, y = 0, z = 0) => ({ value: new T.Vector3(x, y, z) }), F = v => ({ value: v }), fxOn = store.get('fx', null) || new Array(12).fill(true);
   const U = {
-    uTime: F(0), uTod: F(0), uBio: F(0), uFogK: F(.0024), uSnow: { value: new T.Vector2(...SNOW) }, uAnchor: V3(), uSunDir: V3(.6, .25, -.7), uSunCol: V3(5, 3, 2), uLamp: { value: [0, 1, 2, 3].map(() => new T.Vector4()) },
+    uTime: F(0), uTod: F(0), uBio: F(0), uFogK: F(.0024), uFill: F(1), uSnow: { value: new T.Vector2(...SNOW) }, uAnchor: V3(), uSunDir: V3(.6, .25, -.7), uSunCol: V3(5, 3, 2), uLamp: { value: [0, 1, 2, 3].map(() => new T.Vector4()) },
     uEnv: F(null), uNoise: F(null), uNorm: F(null), uGrav: F(null), uPar: F(level < 3 ? 1 : 0), uFx: F(fxOn.map(v => (v ? 1 : 0))), uShadow: F(null), uShadowMat: F(new T.Matrix4()), uShadowRad: { value: new T.Vector2() },
     uAoMap: F(null), uAoWin: { value: new T.Vector4(0, 0, 200, 200) }, uReflect: F(0), uPlanar: F(0), uRefl: F(null), uMirror: F(new T.Matrix4()), uWind: V3(1.5, 0, 1),
   };
@@ -76,11 +77,12 @@ function boot() {
   // ---------- sol, lua e hora
   const tmp = new T.Vector3(), sd = new T.Vector3(); let night = 0;
   function light() {
-    const c = cycle(G.S.time), day = c < .7, u = day ? c / .7 : (c - .7) / .3, el = Math.sin(u * Math.PI) * (day ? .74 : .62), az = (day ? 8 + u * 150 : -30 + u * 120) * Math.PI / 180; // sobe ao lado do lago, passa alto e se põe
-    const e = Math.max(el, .045); sd.set(Math.sin(az) * Math.cos(e), Math.sin(e), -Math.cos(az) * Math.cos(e)); const tod = day ? (el > .3 ? -smooth(.3, .62, el) : smooth(.3, .06, el)) : 1 + .25 * smooth(0, .3, el), n = day ? 0 : smooth(0, .3, el); night = day ? smooth(.1, 0, el) * .25 : .25 + n * .75;
-    const b = biome(cam.position.x, cam.position.z); U.uTod.value = tod; U.uBio.value = b; U.uSunDir.value.copy(sd); const f5 = U.uFx.value[4], k = day ? smooth(0, .12, el) : 0, w = Math.max(tod, 0), h = Math.max(-tod, 0);
-    U.uSunCol.value.set(mix(1.5, mix(5.5, 5.2, w) * k * (1 - h * .32) + .17 * n, f5), mix(1.5, mix(mix(3.25, 2.25, w), 3.95, h) * k + .26 * n, f5), mix(1.5, mix(mix(1.72, 1.2, w), 3.0, h) * k + .46 * n, f5)); if (f5 < 1) U.uSunDir.value.lerp(tmp.set(.35, .85, -.3), 1 - f5).normalize();
-    U.uFogK.value = mix(.0019, .0031, b) * mix(.75, 1, f5); U.uWind.value.set(mix(1, 3, b), .15, mix(1.2, 2.6, b)); pipe.P.uNight.value = night;
+    const { day, u } = brasilia(G.now()), alt = Math.sin(u * Math.PI) * (day ? .74 : -.62), dusk = !day && alt > -.1; // altura do sol; no crepúsculo (uns 35 min) o clarão fica do lado em que ele se pôs
+    const az = (day ? 8 + u * 150 : dusk ? (u < .5 ? 158 : 8) : -30 + u * 120) * Math.PI / 180, e = Math.max(dusk ? 0 : Math.abs(alt), .045); sd.set(Math.sin(az) * Math.cos(e), Math.sin(e), -Math.cos(az) * Math.cos(e));
+    const n = smooth(.1, .22, -alt), tod = day ? (alt > .3 ? -smooth(.3, .62, alt) : smooth(.3, .06, alt)) : 1 + .25 * n; night = smooth(.1, -.1, alt) * .25 + n * .75;
+    const b = biome(cam.position.x, cam.position.z); U.uTod.value = tod; U.uBio.value = b; U.uSunDir.value.copy(sd); const f5 = U.uFx.value[4], k = smooth(-.1, .12, alt), w = Math.max(tod, 0), h = Math.max(-tod, 0);
+    U.uSunCol.value.set(mix(1.5, mix(5.5, 5.2, w) * k * (1 - h * .32) + .34 * n, f5), mix(1.5, mix(mix(3.25, 2.25, w), 3.95, h) * k + .50 * n, f5), mix(1.5, mix(mix(1.72, 1.2, w), 3.0, h) * k + .84 * n, f5)); if (f5 < 1) U.uSunDir.value.lerp(tmp.set(.35, .85, -.3), 1 - f5).normalize();
+    U.uFogK.value = mix(.0019, .0031, b) * mix(.75, 1, f5); U.uWind.value.set(mix(1, 3, b), .15, mix(1.2, 2.6, b)); pipe.P.uNight.value = night; U.uFill.value = 1 + 2.6 * smooth(.06, -.1, alt);
   }
 
   // ---------- câmera e o que está na mão

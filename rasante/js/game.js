@@ -1,12 +1,12 @@
+import { brasilia, greet } from './clock.js';
 import * as T from '../vendor/three.module.min.js';
 import { clamp, smooth, heightAt, biome, dig, around, radius, tall, isGone, remove, plant, grow } from './world.js';
 import * as W from './world.js';
 import { ITEMS, HAND, MAX, STEPS } from './items.js';
 
 // Regras do mundo: andar, bater, derrubar, juntar, fazer, construir, comer, dormir e o porco. Nada aqui desenha.
-export const DAY = 600, SLOTS = 24, BAR = 6, EYE = 1.62, MOD = 3, WALL = 2.7, SLAB = 2.85;
+export const SLOTS = 24, BAR = 6, EYE = 1.62, MOD = 3, WALL = 2.7, SLAB = 2.85;
 const R = Math.random, HALF = Math.PI / 2;
-export const cycle = t => (t / DAY + .13) % 1, isNight = t => { const c = cycle(t); return c > .69 || c < .015; };
 const FREE = { bancada: [.66, .88], forno: [.55, 1.25], cama: [.72, .5], fogueira: [0, .3], tocha: [0, .7] }; // raio e altura de quem ocupa lugar
 const fresh = seed => ({ v: 1, x: 0, z: 0, y: heightAt(0, 0), yaw: -.62, pitch: -.03, hp: 100, food: 82, time: 0, inv: new Array(SLOTS).fill(null), sel: 0, got: {}, made: {}, put: {}, step: 0, slept: 0, snow: 0, home: null, pieces: [], pigs: [], seed });
 
@@ -211,10 +211,11 @@ export function makeGame({ audio, parts, terrain, props, ui }) {
   }
   // o que o botão Usar faz agora
   G.action = () => { const s = held(), it = s && ITEMS[s.id], p = ray.k === 'piece' && ray.t < 3.8 ? ray.ref : null; if (p?.k === 'porta') return p.open ? 'Fechar' : 'Abrir'; if (p?.k === 'cama') return 'Dormir'; if (p && (p.k === 'bancada' || p.k === 'forno' || p.k === 'fogueira') && !(it?.put && it.put !== 'livre')) return 'Usar'; if (it?.put) return it.put === 'muda' ? 'Plantar' : 'Colocar'; if (it?.food) return 'Comer'; return null; };
+  G.now = () => Date.now(); // os testes trocam esta função para ver outras horas
   G.act = () => {
     if (me.dead || me.sleep) return; const a = G.action(), p = ray.ref; if (!a) return;
     if (a === 'Abrir' || a === 'Fechar') { p.open = !p.open; p.bx = null; audio.hit(600, 300, .2, .3, 2); G.built = true; } else if (a === 'Usar') ui.bag();
-    else if (a === 'Dormir') { S.home = [p.x + Math.cos(p.a) * 1.2, p.z - Math.sin(p.a) * 1.2]; if (!isNight(S.time)) return ui.say('Você acorda aqui se desmaiar. Dormir, só à noite'); me.sleep = 1e-4; }
+    else if (a === 'Dormir') { S.home = [p.x + Math.cos(p.a) * 1.2, p.z - Math.sin(p.a) * 1.2]; me.sleep = 1e-4; }
     else if (a === 'Comer') { if (S.food > 97) return ui.say('Você está sem fome'); const it = ITEMS[held().id]; S.food = Math.min(100, S.food + it.food); S.hp = Math.min(100, S.hp + it.food * .15); spend(); audio.eat(); me.eat = .5; G.inv = 1; } else place();
   };
 
@@ -241,7 +242,8 @@ export function makeGame({ audio, parts, terrain, props, ui }) {
     if (S.food < 18 && !G.hungry) { G.hungry = 1; ui.say('Você está com fome'); } else if (S.food > 40) G.hungry = 0;
     for (const p of S.pieces) if (p.k === 'fogueira' && Math.hypot(p.x - S.x, p.z - S.z) < .5 && Math.abs(S.y - p.y) < .6 && me.hurt < .3) hurt(7, 'O fogo queima');
     if (me.dead) { me.dead += dt; if (me.dead > 2.6) { me.dead = 0; S.hp = 60; S.food = Math.max(S.food, 40); const [x, z] = S.home || [0, 0]; S.x = x; S.z = z; S.y = support(x, z, 1e3)[0] + .05; me.vx = me.vy = me.vz = 0; G.warp = 1; ui.say(S.home ? 'Você acordou na sua cama' : 'Você acordou onde começou'); } }
-    if (me.sleep) { me.sleep += dt; if (me.sleep > 1.4 && !me.slept) { me.slept = 1; S.time += ((1 - cycle(S.time) + .05) % 1) * DAY; S.hp = 100; S.food = Math.max(20, S.food - 12); S.slept++; G.warp = 1; } if (me.sleep > 2.8) { me.sleep = me.slept = 0; ui.say('Bom dia'); } }
+    if (me.sleep) { me.sleep += dt; if (me.sleep > 1.4 && !me.slept) { me.slept = 1; S.hp = 100; S.food = Math.min(S.food, Math.max(20, S.food - 12)); S.slept++; G.warp = 1; } if (me.sleep > 2.8) { me.sleep = me.slept = 0; ui.say(greet(brasilia(G.now()).h) + '. Você descansou'); // a hora é a de Brasília: dormir recupera a vida, não adianta o relógio
+     } }
   }
   let gr = 0;
   G.step = (dt, live) => {

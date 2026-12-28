@@ -28,5 +28,5 @@ export const STEPS = [
   ['Chegue numa árvore e segure Bater', s => s.got.madeira], ['Abra a mochila e faça tábuas', s => s.made.tabua], ['Faça gravetos e uma bancada', s => s.made.graveto && s.made.bancada],
   ['Escolha a bancada na barra e toque em Colocar', s => s.put.bancada], ['Perto da bancada, faça uma picareta', s => s.made.picareta1 || s.made.picareta2], ['Quebre pedras com a picareta', s => s.got.pedra >= 4],
   ['Faça uma fogueira e coloque no chão', s => s.put.fogueira], ['Ache um porco e consiga carne', s => s.got.carne], ['Asse a carne perto da fogueira', s => s.made.assado], ['Faça um machado de pedra', s => s.made.machado2],
-  ['Monte uma casa: piso, paredes, porta e telhado', s => s.put.piso && s.put.parede && s.put.porta && s.put.telhado], ['Faça uma cama e durma à noite', s => s.slept], ['Ande uns 500 m em qualquer direção e ache a neve', s => s.snow],
+  ['Monte uma casa: piso, paredes, porta e telhado', s => s.put.piso && s.put.parede && s.put.porta && s.put.telhado], ['Faça uma cama e durma', s => s.slept], ['Ande uns 500 m em qualquer direção e ache a neve', s => s.snow],
 ];

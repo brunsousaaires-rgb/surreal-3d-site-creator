@@ -26,6 +26,7 @@ Só na horizontal. Com o celular em pé, ou com a rotação travada, a tela já 
 | --- | --- |
 | `js/world.js` | relevo, bioma, onde nasce cada árvore e pedra, o que foi cavado e cortado |
 | `js/game.js` | regras: andar, bater, coletar, construir, porcos, fome, dia e noite |
+| `js/clock.js` | hora de Brasília, com nascer e pôr do sol do dia |
 | `js/items.js` | itens, receitas, peças de construção e objetivos (só dados) |
 | `js/ui.js` | barra, mochila, toque e teclado; `view` gira a tela |
 | `js/sculpt.js` | ferramentas de modelagem: `skin` (volume contínuo que vira malha lisa), `sweep` (tubos), `boulder` (pedra), `rings` (topo de tora com anéis) |
@@ -38,6 +39,10 @@ Só na horizontal. Com o celular em pé, ou com a rotação travada, a tela já 
 | `js/main.js` | junta tudo, câmera, qualidade e telas |
 
 Nas malhas de `hero.js` e `models.js`, `aMat.w` diz o tipo de superfície (madeira, pedra, metal, couro, pano) e `aBone` guarda osso e peso na parte inteira e quebrada, mais a oclusão.
+
+## Dia e noite
+
+O céu segue a hora real de Brasília (UTC-3), seja qual for o fuso do aparelho. Dormir na cama recupera a vida e marca onde a pessoa acorda, mas não adianta o relógio. `S.time` conta só o tempo jogado, que faz as mudas crescerem. Nos testes, troque `rasante.G.now` para ver outra hora.
 
 ## Os 12 comandos do gráfico
 
