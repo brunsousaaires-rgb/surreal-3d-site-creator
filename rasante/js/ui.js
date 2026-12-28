@@ -4,17 +4,20 @@ import { WEAR } from './skills.js';
 import { buildHud, makeHud } from './hud.js';
 import { buildMap, makeMap } from './map.js';
 import { view } from './screen.js';
+import { makeEdit } from './edit.js';
 
 // Mochila, avisos e toque. O painel do jogo está em hud.js. A tela só é redesenhada quando algo muda.
 const $ = id => document.getElementById(id);
 // toque que vale mesmo com outro dedo no direcional: nesse caso o navegador não gera 'click'
 let t = -1e4; // hora do último toque atendido. Vale para todos: se o toque fecha uma tela, o 'click' que vem depois cai no botão que estava embaixo e não pode contar
+let hit = null; addEventListener('pointerdown', () => { hit = null; }, true); addEventListener('click', e => { if (hit && !hit.contains(e.target) && performance.now() - t < 500) { e.stopPropagation(); e.preventDefault(); } }, true);
 export function press(el, f) {
-  el.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') return; const r = el.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return; t = performance.now(); f(); });
+  el.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') return; const r = el.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return; t = performance.now(); hit = el; f(); });
   el.addEventListener('click', () => { if (performance.now() - t > 500) f(); });
 }
-export function makeUI({ audio, icons }) {
+export function makeUI({ audio, icons, store }) {
   buildHud(); buildMap(); const hud = makeHud(), map = makeMap({ audio, press, say: (...a) => ui.say(...a), onclose: () => { ui.onbag?.(false); ui.onmap?.(); } });
+  const edit = makeEdit({ store, press, onmove: () => ui.onrest?.(), onsample: v => { if (v) hud.sample(); else hud.reset(); }, ondone: () => ui.onedit?.() });
   let G = null, open = false, pick = null, sayT = 0; const feed = []; document.documentElement.style.setProperty('--icons', `url(${icons.url})`);
   const fire = '<svg viewBox="0 0 12 16" aria-hidden="true"><path fill="#ff7a18" d="M6.3 0c.5 3 4.7 5 4.7 9.600C11 13.2 8.7 16 6 16s-5-2.5-5-6c0-2.6 1.7-3.7 2.3-6 .9.7 1.3 1.5 1.4 2.500C5.9 5 6.5 2.7 6.3 0z"/><path fill="#ffd45a" d="M6.4 6.5c.3 1.9 2.3 2.8 2.3 5.2 0 1.9-1.2 3.3-2.7 3.300s-2.6-1.3-2.6-3c0-1.5 1-2 1.2-3.3.5.3.8.7.9 1.2.6-.9.9-2 .9-3.400z"/></svg>';
   const ic = id => `<i class="ic${id === 'tocha' ? ' lit' : ''}" style="background-position:${icons.pos(id)}">${id === 'tocha' ? fire : ''}</i>`;
@@ -38,7 +41,7 @@ export function makeUI({ audio, icons }) {
       if (sayT > 0 && (sayT -= dt) <= 0) $('say').className = ''; let ch = false; for (let i = feed.length - 1; i >= 0; i--) if ((feed[i].t -= dt) < 0) { feed.splice(i, 1); ch = true; } if (ch) drawFeed();
       if (G.inv) { G.inv = 0; bar(); if (open) sheet(); } hud.frame(G); map.frame(dt);
     },
-    slow() { hud.slow(G); }, fit: (w, h) => { hud.fit(w, h); map.fit(); },
+    slow() { hud.slow(G); }, fit: (w, h) => { hud.fit(w, h); map.fit(); edit.apply(); }, get edit() { return edit; },
     select(i) { G.S.sel = i; G.inv = 1; },
   };
   function drawFeed() { $('feed').innerHTML = feed.map(f => `<li>${ic(f.id)}+${f.n} ${ITEMS[f.id].name}</li>`).join(''); }
@@ -57,15 +60,15 @@ export function makeUI({ audio, icons }) {
 export { view };
 
 // Toque: metade esquerda anda, metade direita olha; os botões também deixam olhar enquanto seguram
-export function makeInput(G, { live, ontap }) {
-  const I = G.inp, S = () => G.S, stick = $('stick'), nub = $('nub'), key = {}; let mv = null, x0 = 0, y0 = 0; const unit = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--u')) || 1, rest = () => { const r = $('stick').parentNode, k = unit(), e = getComputedStyle(r); x0 = 92 * k + (parseFloat(e.getPropertyValue('--padl')) || 0); y0 = view.h - 84 * k - (parseFloat(e.getPropertyValue('--padb')) || 0); stick.style.transform = `translate(${x0}px,${y0}px)`; }; let RS = 52; const looks = new Map(), sens = () => 3.1 / Math.min(view.w, view.h); let quick = null;
+export function makeInput(G, { live, ontap, place = () => [0, 0, 1] }) {
+  const I = G.inp, S = () => G.S, stick = $('stick'), nub = $('nub'), key = {}; let RS = 52, left = true, mv = null, x0 = 0, y0 = 0; const unit = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--u')) || 1, rest = () => { const r = $('stick').parentNode, k = unit(), e = getComputedStyle(r); const p = place(); RS = 46 * k * p[2]; x0 = (92 + p[0]) * k + (parseFloat(e.getPropertyValue('--padl')) || 0); y0 = view.h + (p[1] - 84) * k - (parseFloat(e.getPropertyValue('--padb')) || 0); left = x0 < view.w / 2; stick.style.transform = `translate(${x0}px,${y0}px)`; }; const looks = new Map(), sens = () => 3.1 / Math.min(view.w, view.h); let quick = null;
   const turn = (dx, dy, k = sens()) => { const s = S(); s.yaw -= dx * k; s.pitch = Math.max(-1.45, Math.min(1.45, s.pitch - dy * k)); };
-  const steer = (X, Y) => { const R = RS; let dx = X - x0, dy = Y - y0; const l = Math.hypot(dx, dy); if (l > R * 1.35) { x0 += dx * (1 - R * 1.35 / l); y0 += dy * (1 - R * 1.35 / l); stick.style.transform = `translate(${x0}px,${y0}px)`; dx *= R * 1.35 / l; dy *= R * 1.35 / l; } const k = Math.min(1, Math.hypot(dx, dy) / R), d = Math.hypot(dx, dy) || 1, v = k < .14 ? 0 : k, c = Math.min(1, R / d); I.mx = dx / d * v; I.mz = -dy / d * v; nub.style.transform = `translate(${dx * c}px,${dy * c}px)`; };
+  const steer = (X, Y) => { const R = RS, size = place()[2]; let dx = X - x0, dy = Y - y0; const l = Math.hypot(dx, dy); if (l > R * 1.35) { x0 += dx * (1 - R * 1.35 / l); y0 += dy * (1 - R * 1.35 / l); stick.style.transform = `translate(${x0}px,${y0}px)`; dx *= R * 1.35 / l; dy *= R * 1.35 / l; } const k = Math.min(1, Math.hypot(dx, dy) / R), d = Math.hypot(dx, dy) || 1, v = k < .14 ? 0 : k, c = Math.min(1, R / d); I.mx = dx / d * v; I.mz = -dy / d * v; nub.style.transform = `translate(${dx * c / size}px,${dy * c / size}px)`; };
   const T = $('touch');
   T.addEventListener('pointerdown', e => {
     if (!live()) return; try { T.setPointerCapture(e.pointerId); } catch { /* ok */ }
     if (e.pointerType === 'mouse') { if (document.pointerLockElement === T) { if (e.button === 0) I.hit = true; else ontap(); } else T.requestPointerLock?.()?.catch?.(() => {}); return; }
-    const [X, Y] = view.at(e); if (X < view.w * .46 && mv === null) { mv = e.pointerId; rest(); RS = 46 * unit(); if (Math.hypot(X - x0, Y - y0) > RS * 1.3) { x0 = X; y0 = Y; stick.style.transform = `translate(${x0}px,${y0}px)`; } stick.className = 'on'; steer(X, Y); }
+    const [X, Y] = view.at(e); if ((left ? X < view.w * .46 : X > view.w * .54) && mv === null) { mv = e.pointerId; rest(); if (Math.hypot(X - x0, Y - y0) > RS * 1.3) { x0 = X; y0 = Y; stick.style.transform = `translate(${x0}px,${y0}px)`; } stick.className = 'on'; steer(X, Y); }
     else { looks.set(e.pointerId, [X, Y]); quick = [e.pointerId, performance.now(), X, Y]; }
   });
   T.addEventListener('pointermove', e => {

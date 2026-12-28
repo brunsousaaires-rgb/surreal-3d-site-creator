@@ -75,7 +75,7 @@ async function boot() {
   const lazy = (o, k, cap) => (o[k] ||= new Batch(models[k], mats, cap, scene));
   const ISO = [0, 0, 0], ROT = { machado: [0, -.9, -.6], picareta: [0, -.9, -.6], espada: [0, -.9, -.7], pa: [0, .3, -.7], madeira: [0, .5, .2], graveto: [0, .4, .5], carne: [0, .9, 0], assado: [0, .9, 0], forno: [0, 2.9, 0], cama: [0, 2.6, 0], bau: [0, 2.7, 0], carroca: [0, .75, 0], enxada: [0, -.9, -.6], vara: [0, -.7, -.7], casaco: [0, .4, 0], peixe: [0, 2.2, .1], peixe_a: [0, 2.2, .1], bancada: [0, 2.8, 0], telhado: [0, 2.4, 0] };
   const icons = makeIcons(renderer, models, tx.noise, Object.keys(ITEMS).map(k => [k, k, ROT[ITEMS[k].tool || k] || ISO]));
-  const ui = makeUI({ audio, icons }), G = makeGame({ audio, parts, terrain, props, ui }), me = G.me; ui.bind(G); await breathe();
+  const ui = makeUI({ audio, icons, store }), G = makeGame({ audio, parts, terrain, props, ui }), me = G.me; ui.bind(G); await breathe();
 
   let input = null; function resize() { view.fit(touch); const w = view.w, h = view.h; ui.fit(w, h); input?.rest(); const max = Math.min(devicePixelRatio || 1, 3), size = px => { const k = Math.min(max, Math.sqrt(px / (w * h))); return [Math.max(2, Math.round(w * k / 2) * 2), Math.max(2, Math.round(h * k / 2) * 2)]; }; const [W, X] = size(q.px), [a, b] = size(q.out); renderer.setSize(a, b, false); pipe.resize(W, X); cam.aspect = w / h; cam.fov = clamp(2 * Math.atan(Math.tan(.52) / Math.min(1, cam.aspect * 1.25)) * 180 / Math.PI, 62, 76); cam.updateProjectionMatrix(); pipe.cut(); }
   function setLevel(n) { const old = q; level = n; q = LEVELS[n]; Object.assign(opts, q); U.uPar.value = n < 3 ? 1 : 0; store.set('lv.' + qName, n); if (old.shadow !== q.shadow) pipe.makeShadow(q.shadow); if (old.dens !== q.dens) { props.quality(q); G.dirty = true; } resize(); }
@@ -87,7 +87,7 @@ async function boot() {
   const OWN = ['hp', 'food', 'inv', 'sel', 'got', 'made', 'put', 'step', 'slept', 'snow', 'home', 'temp', 'wear', 'fish', 'crop', 'rode', 'hauled', 'flags', 'x', 'y', 'z', 'yaw', 'pitch']; let guest = '';
   function save() { if (mode === 'title') return true; const all = G.save(), ok = net.host ? !guest || store.set('visita.' + guest, Object.fromEntries(OWN.map(k => [k, all[k]]))) : store.set('mundo', all); // na casa de um amigo, só a própria mochila é guardada, e à parte
     if (!ok && !save.told) { save.told = 1; ui.say('Este navegador não deixou guardar o mundo', 4); } return ok; }
-  input = makeInput(G, { live, ontap: () => { audio.start(); G.look(3.8); G.act(); } });
+  input = makeInput(G, { live, place: () => ui.edit.stick, ontap: () => { audio.start(); G.look(3.8); G.act(); } });
   function begin(w) { G.open(w); terrain.update(G.S.x, G.S.z, true); amb.reset(); places.reset(); cloudK = -1; if (!w) G.S.y = heightAt(0, 0); pipe.cut(); fade = 0; }
 
   // ---------- sol, lua e hora
@@ -190,7 +190,7 @@ async function boot() {
   }
 
   // ---------- telas
-  function show(id) { for (const k of ['menu', 'pause']) $(k).hidden = k !== id; $('hud').hidden = id !== null; }
+  function show(id) { ui.edit.stop(); for (const k of ['menu', 'pause']) $(k).hidden = k !== id; $('hud').hidden = id !== null; }
   function play() { mode = 'play'; net.play(true); show(null); G.inv = 1; me.lift = 0; pipe.cut(); }
   function pause(all) { if (mode !== 'play') return; $('pause').classList.toggle('brief', all !== true); ui.bag(false); mode = 'pause'; input.clear(); document.exitPointerLock?.(); save(); drawPals(); show('pause'); $('bBack').focus({ preventScroll: true }); }
   function title() { if (mode !== 'title') save(); mode = 'title'; guest = ''; net.leave(); input.clear(); const w = store.get('mundo', null); begin(w ? { ...w, time: 30 } : null); G.S.x = G.S.z = 0; terrain.update(0, 0, true); show('menu'); $('bPlay').textContent = w ? 'Continuar' : 'Jogar'; $('bNew').hidden = !w; arm = 0; $('bNew').textContent = 'Começar outro mundo'; }
@@ -207,8 +207,8 @@ async function boot() {
   }); ui.join = k => { $('bPlay').textContent = `Entrando… ${Math.round(k * 100)}%`; };
   function drawPals() { $('openRow').hidden = !net.on || !!net.host; const b = $('bOpen'); b.textContent = net.open ? 'Sim' : 'Não'; b.setAttribute('aria-pressed', net.open); const n = net.members.size, p = $('palT'); p.hidden = !net.on; p.textContent = n ? `Com você agora: ${[...net.members.keys()].map(net.name).join(', ')}.` : 'Para chamar alguém, compartilhe esta página pelo menu do Claude. O mundo aparece no menu do jogo da pessoa.'; }
   net.open = store.get('aberto', true); on('bOpen', () => { net.open = !net.open; store.set('aberto', net.open); drawPals(); });
-  press($('bPause'), () => { audio.start(); pause(); }); press($('bGear'), () => { audio.start(); pause(true); }); on('bSet', () => $('pause').classList.remove('brief')); on('bBack', play); on('bMenu', title); ui.onbag = () => input.clear(); ui.onmap = () => { pipe.cut(); save(); };
-  addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (e.repeat) return; if (k === 'e' && mode === 'play') { ui.bag(); if (ui.open) document.exitPointerLock?.(); } if (k === 'm' && mode === 'play') { ui.chart(); if (ui.open) document.exitPointerLock?.(); } if (k === 'escape' || k === 'p') { if (ui.open) ui.bag(false); else if (mode === 'pause') play(); else pause(); } });
+  press($('bPause'), () => { audio.start(); pause(); }); press($('bGear'), () => { audio.start(); pause(true); }); on('bSet', () => $('pause').classList.remove('brief')); on('bBack', play); on('bEdit', () => { show('edit'); ui.edit.start(); }); ui.onrest = () => { if (input) input.rest(); }; ui.onedit = () => { show('pause'); }; on('bMenu', title); ui.onbag = () => input.clear(); ui.onmap = () => { pipe.cut(); save(); };
+  addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (e.repeat) return; if (k === 'e' && mode === 'play') { ui.bag(); if (ui.open) document.exitPointerLock?.(); } if (k === 'm' && mode === 'play') { ui.chart(); if (ui.open) document.exitPointerLock?.(); } if (k === 'escape' || k === 'p') { if (ui.edit.on) show('pause'); else if (ui.open) ui.bag(false); else if (mode === 'pause') play(); else pause(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.update(false, 0, {}); } }); addEventListener('pagehide', save); addEventListener('blur', () => input.clear());
   on('bSound', () => { audio.mute(!audio.muted); store.set('mute', audio.muted); drawSound(); });
   function drawSound() { const b = $('bSound'); b.textContent = audio.muted ? 'Desligado' : 'Ligado'; b.setAttribute('aria-pressed', !audio.muted); }

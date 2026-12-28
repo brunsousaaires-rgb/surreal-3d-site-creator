@@ -43,6 +43,7 @@ Só na horizontal. Com o celular em pé, ou com a rotação travada, a tela já 
 | `js/items.js` | itens, receitas, peças de construção e objetivos (só dados) |
 | `js/ui.js` | barra, mochila, toque e teclado; `view` gira a tela |
 | `js/map.js`, `js/screen.js` | minimapa, mapa em tela cheia e marcadores; giro da tela |
+| `js/edit.js` | arrumar painel (na pausa): lugar, tamanho e opacidade de cada peça, guardados em `rasante.painel` |
 | `js/hud.js`, `hud.css` | painel de vidro: minimapa, as três barras, objetivo, bússola, barra e botões, com as variáveis de tema no topo do CSS |
 | `js/cuts.js` | corte aberto na madeira e na pedra, com lascas |
 | `js/sculpt.js` | ferramentas de modelagem: `skin` (volume contínuo que vira malha lisa), `sweep` (tubos), `boulder` (pedra), `rings` (topo de tora com anéis) |
