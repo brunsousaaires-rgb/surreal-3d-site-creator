@@ -1,43 +1,52 @@
 # Rasante
 
-Jogo de corrida 3D no navegador: um jet-ski flutuante com propulsores sai da terra vermelha no fim de tarde e chega à nevasca. São três pistas contra cinco rivais, com saltos de uma montanha a outra e desvios (serra por cima, túnel por baixo), ou passeio livre sem fim.
+Mundo aberto de sobrevivência em primeira pessoa, no navegador: derrube árvores, quebre pedras, faça ferramentas, cace, cozinhe e monte sua casa. O mundo não tem fim; perto do início é terra vermelha de cerrado, e uns 500 m adiante, em qualquer direção, vira neve. Por enquanto há um animal só, o porco.
 
-Não há etapa de build: é HTML, CSS e módulos JavaScript, com three.js 0.180.0 em `vendor/`. Para rodar, sirva esta pasta por HTTP (por exemplo `npx serve rasante`) e abra a página. Precisa de WebGL 2.
+(A versão anterior, corrida de jet-ski, está no histórico do Git até o commit 64fc8ee.)
+
+Não há etapa de build nem arquivos de imagem ou modelo 3D: é HTML, CSS e módulos JavaScript, com three.js 0.180.0 em `vendor/`, e toda malha e textura é calculada na abertura. Para rodar, sirva esta pasta por HTTP (por exemplo `npx serve rasante`) e abra a página. Precisa de WebGL 2.
 
 ## Controles
 
-| | Celular | Teclado |
+Só na horizontal. Com o celular em pé, ou com a rotação travada, a tela já aparece deitada: basta virar o aparelho.
+
+| | Celular | Teclado e mouse |
 | --- | --- | --- |
-| Virar | arrastar o dedo em qualquer lugar | setas ou A e D |
-| Turbo | botão Turbo (cristais laranja recarregam) | espaço |
-| Freio | botão Freio | seta para baixo |
+| Andar | arrastar na metade esquerda (até o fim, corre) | W A S D, Shift corre |
+| Olhar | arrastar na metade direita | mouse |
+| Bater, quebrar | segurar Bater | botão esquerdo |
+| Usar, colocar, comer | botão que aparece com o nome da ação | botão direito ou F |
+| Pular | Pular | espaço |
+| Mochila e receitas | botão da mochila | E |
 | Pausa | botão no canto | Esc |
+
+## Arquivos
+
+| Arquivo | O que faz |
+| --- | --- |
+| `js/world.js` | relevo, bioma, onde nasce cada árvore e pedra, o que foi cavado e cortado |
+| `js/game.js` | regras: andar, bater, coletar, construir, porcos, fome, dia e noite |
+| `js/items.js` | itens, receitas, peças de construção e objetivos (só dados) |
+| `js/ui.js` | barra, mochila, toque e teclado; `view` gira a tela |
+| `js/sculpt.js` | ferramentas de modelagem: `skin` (volume contínuo que vira malha lisa), `sweep` (tubos), `boulder` (pedra), `rings` (topo de tora com anéis) |
+| `js/hero.js` | ferramentas, mão e porco |
+| `js/models.js` | peças da casa, itens no chão, ícones e o material deles |
+| `js/flora.js` | formas de árvore, pinheiro, cacto, pedra, toco, capim e mato |
+| `js/props.js` | desenha a vegetação em lote, com versões leves ao longe |
+| `js/terrain.js`, `js/textures.js` | chão em camadas (poeira, terra, cascalho, musgo, neve), água, montanhas |
+| `js/pipeline.js`, `js/glsl.js` | sombras, reflexo, luz, oclusão, brilho e correção de cor |
+| `js/main.js` | junta tudo, câmera, qualidade e telas |
+
+Nas malhas de `hero.js` e `models.js`, `aMat.w` diz o tipo de superfície (madeira, pedra, metal, couro, pano) e `aBone` guarda osso e peso na parte inteira e quebrada, mais a oclusão.
 
 ## Os 12 comandos do gráfico
 
-Cada um é um interruptor em `uFx[i]`, ligado e desligado na tela de pausa. "Ver os 12 efeitos" no menu liga um por vez.
-
-| # | Comando | Onde está |
-| --- | --- | --- |
-| 1 | Ruído procedural | `js/textures.js`, materiais de `js/terrain.js` |
-| 2 | Mapa de normais (e o rastro que afunda) | `js/textures.js`, `trails()` em `js/pipeline.js` |
-| 3 | Mapa de rugosidade | `lit()` em `js/glsl.js` |
-| 4 | Oclusão de ambiente | mapa de copas em `js/props.js`, meia resolução em `js/pipeline.js` |
-| 5 | Céu HDR (calculado, não é foto) | `SKY` em `js/glsl.js` |
-| 6 | Sombras suaves | `shadowAt()` em `js/glsl.js` |
-| 7 | Reflexo planar | `reflection()` em `js/pipeline.js`, `makeWater` |
-| 8 | Dispersão de luz | `lit()` em `js/glsl.js` |
-| 9 | Partículas | `js/particles.js`, `emitTrail` em `js/game.js` |
-| 10 | Luz volumétrica | `halfPass` em `js/pipeline.js` |
-| 11 | Desfoque de movimento | `final` em `js/pipeline.js` |
-| 12 | Correção de cor | `final` em `js/pipeline.js` |
-
-## Pistas
-
-As três ficam na lista `TRACKS` em `js/world.js`. Cada uma é só dados: comprimento, onde a neve começa e domina, curvas, lagos `[centro, raio, lado]`, desvios `[início, tamanho, lado da serra]` e saltos `[borda da rampa, vão, altura]`. Relevo, física, rampas, túneis e placas saem desses números. Lagos ocupam 1,75 raio para cada lado, e um salto ocupa de 400 m antes da borda até 370 m depois do vão: não deixe os trechos se cruzarem.
+Cada um é um interruptor em `uFx[i]`, ligado e desligado na tela de pausa: ruído, mapa de normais, rugosidade, oclusão, céu HDR, sombras suaves, reflexo planar, dispersão de luz, partículas, luz volumétrica, desfoque de movimento e correção de cor. A lista `FX` em `js/main.js` está na mesma ordem.
 
 ## Desempenho
 
-A meta é 60 quadros por segundo no celular. Na qualidade Automática, `gov` em `js/main.js` mede blocos de 32 quadros e troca entre os cinco níveis de `LEVELS` (pixels desenhados, pixels na tela, tamanho do reflexo). As qualidades Automática e Leve compilam os materiais com `LITE`, que corta amostras e troca o antisserrilhado por um filtro no passo final. Terreno e céu são calculados em fatias, um pouco por quadro. "Mostrar FPS", na pausa, exibe a medição ao vivo.
+A meta é 60 quadros por segundo no celular. Em todas as qualidades, inclusive Máxima, `gov` em `js/main.js` mede blocos de 30 quadros e troca entre os sete níveis de `LEVELS` (pixels, sombra, reflexo, oclusão, capim). "Mostrar FPS", na pausa, exibe a medição ao vivo.
 
-Abrir com `#teste` na URL desliga o laço automático e expõe `window.rasante.frame(dt)` para testes.
+O que mais pesa é pintar a cena. Por isso a vegetação vai de perto para longe, o que está longe usa o material curto (`LITE`), e o reflexo só é desenhado com água à frente.
+
+Abrir com `#teste` na URL desliga o laço automático e expõe `window.rasante.frame(dt)` para testes. O mundo é salvo no próprio navegador.

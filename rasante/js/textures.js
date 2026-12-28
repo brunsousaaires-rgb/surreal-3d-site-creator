@@ -36,40 +36,11 @@ export function makeTextures(renderer, size) {
     void main(){ vec2 e=vec2(1./${size}.,0.),u=vUv; float k=${(size / 1024).toFixed(3)}*7.;
       vec4 n=vec4(he(u+e)-he(u-e),he(u+e.yx)-he(u-e.yx),hs(u+e)-hs(u-e),hs(u+e.yx)-hs(u-e.yx))*k;
       gl_FragColor=vec4(n.xy/sqrt(1.+dot(n.xy,n.xy)),n.zw/sqrt(1.+dot(n.zw,n.zw)))*.5+.5; }`);
-  return { noise, norm };
-}
-
-// Atlas de folhagem desenhado em canvas: galho de pinheiro, ramo de folhas, capim
-export function foliageAtlas() {
-  const c = document.createElement('canvas'); c.width = 768; c.height = 256;
-  const g = c.getContext('2d'); let sd = 7;
-  const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-  g.lineCap = 'round';
-  // galho: base em baixo, ponta em cima
-  g.strokeStyle = '#fff'; g.lineWidth = 7; g.beginPath(); g.moveTo(128, 254); g.lineTo(128, 24); g.stroke();
-  const twig = (x, y, a, len) => {
-    g.lineWidth = 4; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); g.stroke();
-    g.lineWidth = 3.4;
-    for (let t = .05; t < 1; t += .085) for (const k of [-1, 1]) {
-      const px = x + Math.cos(a) * len * t, py = y + Math.sin(a) * len * t, b = a + k * (.75 + rnd() * .3), l = 24 * (1.1 - t * .6);
-      g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(b) * l, py + Math.sin(b) * l); g.stroke();
-    }
-  };
-  for (let y = 240; y > 30; y -= 17) { const l = 18 + 92 * Math.pow((y - 8) / 246, .75) * (.8 + rnd() * .3); twig(128, y, -.62 + rnd() * .15, l); twig(128, y, -2.52 - rnd() * .15, l); }
-  // ramo de folhas
-  g.save(); g.beginPath(); g.rect(258, 2, 252, 252); g.clip(); g.fillStyle = '#fff';
-  for (let i = 0; i < 125; i++) {
-    const a = rnd() * 6.28, r = Math.sqrt(rnd()) * 104, x = 384 + Math.cos(a) * r, y = 128 + Math.sin(a) * r;
-    g.save(); g.translate(x, y); g.rotate(a + (rnd() - .5) * 1.6); g.beginPath(); g.ellipse(0, 0, 15 + rnd() * 6, 6 + rnd() * 3, 0, 0, 7); g.fill(); g.restore();
-  }
-  g.restore();
-  // capim
-  g.save(); g.beginPath(); g.rect(514, 2, 252, 254); g.clip();
-  for (let i = 0; i < 46; i++) {
-    const x = 640 + (rnd() - .5) * 120, d = (rnd() - .5) * 190, h = 110 + rnd() * 130; g.fillStyle = '#fff';
-    g.beginPath(); g.moveTo(x - 5, 256); g.quadraticCurveTo(x + d * .2 - 3, 256 - h * .6, x + d, 256 - h); g.quadraticCurveTo(x + d * .2 + 6, 256 - h * .55, x + 5, 256); g.fill();
-  }
-  g.restore();
-  const t = new T.CanvasTexture(c); t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter;
-  return t;
+  // cascalho: pedrinhas arredondadas de três tamanhos. RG = inclinação, B = altura do cascalho, A = altura da terra
+  const grav = bake(`
+    float peb(vec2 u,float n,float k){ vec2 w=u+(vec2(vn(u*n*2.,n*2.),vn(u*n*2.+5.,n*2.))-.5)*.5/n; vec2 v=vor(w,n); float e=v.y-v.x, z=.18+.42*vn(u*n*.5+3.,n*.5); return smoothstep(0.,.16,e)*smoothstep(z,z*.45,v.x)*(.55+.45*vn(u*n*.5+9.,n*.5)); }
+    float hg(vec2 u){ float a=peb(u,14.,0.), b=peb(u+.31,34.,0.), c=peb(u+.77,78.,0.); return max(a,max(b*.66,c*.42))*.8+fb(u,60.,4)*.24; }
+    float ht(vec2 u){ return fb(u,12.,5)*.62+fb(u+.4,60.,3)*.26+pebbles(u)*.3; }
+    void main(){ vec2 e=vec2(1./${size}.,0.),u=vUv; vec2 n=vec2(hg(u+e)-hg(u-e),hg(u+e.yx)-hg(u-e.yx))*${(size / 1024 * 11).toFixed(2)}; gl_FragColor=vec4(n/sqrt(1.+dot(n,n))*.5+.5,hg(u),clamp(ht(u),0.,1.)); }`);
+  return { noise, norm, grav };
 }

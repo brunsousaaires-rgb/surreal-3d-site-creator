@@ -1,85 +1,259 @@
 import * as T from '../vendor/three.module.min.js';
-import { clamp, mix, smooth, roadX, roadSlope, roadCurve, groundAt, lakeMask, biome, frozen, rel, forkW, forkAt, gapAt, inTunnel, itemsIn } from './world.js';
-import { THRUST } from './skimodel.js';
+import { clamp, smooth, heightAt, biome, dig, around, radius, tall, isGone, remove, plant, grow } from './world.js';
+import * as W from './world.js';
+import { ITEMS, HAND, MAX, STEPS } from './items.js';
 
-export const CRUISE = 61, TURBO = 88, HOVER = .5;
-export const LIVERY = [ // cor 1, cor 2, chama
-  ['#ff4d08', '#f3efe8', '#ff8a3c'], ['#0b4fd6', '#e9edf2', '#5fb4ff'], ['#f2f0ea', '#c4121c', '#ff7a5a'],
-  ['#f0b400', '#141414', '#ffc36a'], ['#0d7d52', '#e8e2cc', '#8affc0'], ['#7a0f22', '#d9c7a0', '#ff9a7a'],
-];
-export const NAMES = ['Você', 'Caio', 'Iara', 'Tuca', 'Bento', 'Nina'];
+// Regras do mundo: andar, bater, derrubar, juntar, fazer, construir, comer, dormir e o porco. Nada aqui desenha.
+export const DAY = 600, SLOTS = 24, BAR = 6, EYE = 1.62, MOD = 3, WALL = 2.7, SLAB = 2.85;
+const R = Math.random, HALF = Math.PI / 2;
+export const cycle = t => (t / DAY + .13) % 1, isNight = t => { const c = cycle(t); return c > .69 || c < .015; };
+const FREE = { bancada: [.66, .88], forno: [.55, 1.25], cama: [.72, .5], fogueira: [0, .3], tocha: [0, .7] }; // raio e altura de quem ocupa lugar
+const fresh = seed => ({ v: 1, x: 0, z: 0, y: heightAt(0, 0), yaw: -.62, pitch: -.03, hp: 100, food: 82, time: 0, inv: new Array(SLOTS).fill(null), sel: 0, got: {}, made: {}, put: {}, step: 0, slept: 0, snow: 0, home: null, pieces: [], pigs: [], seed });
 
-export class Rider {
-  constructor(i) { this.i = i; this.pos = new T.Vector3(); this.rot = new T.Euler(0, 0, 0, 'YXZ'); this.mat = new T.Matrix4(); this.prev = []; this.reset(0, 0); }
-  reset(s, u) { Object.assign(this, { s, u, v: 0, uv: 0, st: 0, vy: 0, h: HOVER, roll: 0, pitch: 0, lean: 0, thrust: .15, boost: 0, padT: 0, hitT: 0, air: false, airT: 0, energy: .35, acc: 0, done: 0, side: 0, forkA: 0, jumpS: 0, fellT: 0, tgt: u, think: 0, wantBoost: false, prev: [] }); this.y = groundAt(s, u) + HOVER; this.head = Math.atan(roadSlope(s)); this.place(); }
-  // steer -1..1, turbo, freio; vmax = velocidade de cruzeiro desejada
-  step(dt, steer, turbo, brake, vmax, ev) {
-    const wet = lakeMask(this.s, this.u), ice = biome(this.s), rl = rel(this.s, this.u), off = Math.abs(rl) > 10.2;
-    this.st += (steer - this.st) * (1 - Math.exp(-9 * dt));
-    this.padT = Math.max(0, this.padT - dt); this.hitT = Math.max(0, this.hitT - dt);
-    const bo = this.padT > 0 || (turbo && this.energy > 0); if (turbo && this.padT <= 0) this.energy = Math.max(0, this.energy - dt * .24);
-    this.boost += ((bo ? 1 : 0) - this.boost) * (1 - Math.exp(-5 * dt));
-    let tv = mix(vmax, vmax * TURBO / CRUISE, this.boost); if (off && wet < .3) tv *= .66; if (brake) tv = 18; if (wet > .5) tv *= 1.03;
-    const k = tv > this.v ? (bo ? 1.25 : .62) : brake ? 1.9 : 1.1; this.v += (tv - this.v) * (1 - Math.exp(-k * dt));
-    const grip = this.air ? .7 : mix(mix(5.2, 2.7, ice), 3.1, wet), ut = this.st * (6 + this.v * .19);
-    this.uv += (ut - this.uv) * (1 - Math.exp(-grip * dt));
-    if (!this.air) this.uv -= roadCurve(this.s) * this.v * this.v * 1.7 * dt * (1 + ice * .35);
-    const sl = roadSlope(this.s), dir = Math.atan2(this.uv, Math.max(this.v, 12)), w0 = forkW(this.s), s0 = this.s;
-    this.s += this.v * Math.cos(dir) / Math.sqrt(1 + sl * sl) * dt; this.u += this.uv * dt;
-    // no desvio, a pista se afasta e o jet-ski acompanha o ramal que o piloto escolheu
-    const w1 = forkW(this.s), dw = (w1 - w0) * (this.u < 0 ? -1 : 1) * .94; if (w0 || w1) this.u += dw;
-    const fs = w0 || w1 ? dw / Math.max(this.s - s0, .01) : 0; this.forkS = mix(this.forkS || 0, fs, 1 - Math.exp(-5 * dt));
-    const lim = wet > .4 ? 26 : w1 && inTunnel(this.s, this.u) ? 9.8 : 14.6; const q = rel(this.s, this.u), qo = Math.abs(q) - lim; if (qo > 0 && !(w1 && w1 < 15 && q * this.u < 0)) { this.uv -= Math.sign(q) * qo * 42 * dt; if (qo > 2.4) { this.u -= Math.sign(q) * (qo - 2.4); this.uv *= -.3; } }
-    // colchão de ar: mola perto do chão, queda livre longe dele
-    const g0 = groundAt(this.s + 1.3, this.u), g1 = groundAt(this.s - 1.3, this.u), g = Math.max((g0 + g1) / 2, groundAt(this.s, this.u) - .1), gs = (g0 - g1) / 2.6, gv = gs * this.v;
-    let h = this.y - g; const was = this.air;
-    if (h < HOVER + .55) { const a = (HOVER - h) * 78 + (gv - this.vy) * 10; this.vy += Math.max(a, -19) * dt; } else this.vy -= 17 * dt;
-    this.y += this.vy * dt; h = this.y - g; if (h < .12) { this.y = g + .12; this.vy = Math.max(this.vy, gv); h = .12; }
-    const gp = gapAt(this.s, 0, 140); if (gp && !this.jumpS && this.s < gp[0] + gp[1]) { this.jumpS = gp[0]; this.jumpY = this.y; ev?.('jump'); }
-    if (gp && this.s < gp[0] + gp[1] && this.y < this.jumpY - 26) { this.s = gp[0] + gp[1] + 34; this.u = clamp(this.u, -6, 6); this.v = 30; this.uv = this.vy = 0; this.y = groundAt(this.s, this.u) + HOVER + 2; this.jumpS = 0; ev?.('fell'); }
-    this.air = h > 1.25; this.airT = this.air ? this.airT + dt : this.airT; this.h = h;
-    if (was && !this.air) { ev?.('land', Math.min(1, this.airT * 1.1), this.jumpS ? this.s - this.jumpS : 0); this.airT = 0; this.jumpS = 0; }
-    this.gy = g;
-    const head = Math.atan(sl + this.forkS) + dir * .95; this.head = head;
-    this.roll += (-this.st * .46 - clamp(this.uv * .006, -.12, .12) - this.roll) * (1 - Math.exp(-7 * dt));
-    this.pitch += ((this.air ? clamp(this.vy * .022, -.22, .22) : Math.atan(gs) * .9) + (this.boost * .05 - (brake ? .07 : 0)) - this.pitch) * (1 - Math.exp(-9 * dt));
-    this.lean += (this.st * .55 - this.lean) * (1 - Math.exp(-6 * dt));
-    this.thrust += ((brake ? .12 : .34 + .22 * (this.v < vmax * .9 ? 1 : 0) + this.boost * .6) - this.thrust) * (1 - Math.exp(-6 * dt));
-    this.place();
+export function makeGame({ audio, parts, terrain, props, ui }) {
+  let S = null, t = 0; const near = [], fell = [], drops = [], pigs = [], ray = { k: null }; let floors = new Set();
+  const me = { vx: 0, vy: 0, vz: 0, ground: true, swim: false, bob: 0, run: 0, swing: 0, hitAt: 0, cool: 0, shake: 0, hurt: 0, stepK: 0, landY: 0, sleep: 0, dead: 0, speed: 0 };
+  const inp = { mx: 0, mz: 0, hit: false, jump: false };
+  const G = { me, inp, pigs, drops, fell, ray, ghost: null, dirty: true, get S() { return S; }, get t() { return t; } };
+
+  // ---------- mochila
+  const held = () => S.inv[S.sel], count = id => S.inv.reduce((n, s) => n + (s && s.id === id ? s.n : 0), 0);
+  function give(id, n, d) { // devolve o que não coube
+    const max = MAX(id); if (max > 1) for (const s of S.inv) if (s && s.id === id && s.n < max && n > 0) { const k = Math.min(n, max - s.n); s.n += k; n -= k; }
+    for (let i = 0; i < SLOTS && n > 0; i++) if (!S.inv[i]) { const k = Math.min(n, max); S.inv[i] = { id, n: k, ...(ITEMS[id].dur ? { d: d ?? ITEMS[id].dur } : {}) }; n -= k; } return n;
   }
-  idle(dt, t) { this.y = groundAt(this.s, this.u) + HOVER + Math.sin(t * 2.1 + this.i) * .035; this.gy = this.y - HOVER; this.roll = Math.sin(t * 1.3 + this.i * 2) * .018; this.thrust += (.22 - this.thrust) * dt * 3; this.place(); }
-  place() { this.pos.set(roadX(this.s) + this.u, this.y, -this.s); this.rot.set(this.pitch, -this.head, this.roll); this.mat.makeRotationFromEuler(this.rot).setPosition(this.pos); }
-}
-
-// Piloto automático dos rivais e da demonstração
-export function steerSide(r, pick) { const f = forkAt(r.s, 90); if (!f) { r.side = 0; r.forkA = 0; } else if (r.forkA !== f[0]) { r.forkA = f[0]; r.side = pick(f); } if (f && r.s > f[0] + 80) r.side = r.u < 0 ? -1 : 1; }
-export function think(r, dt, rocks, all, player, race, ev, cap) {
-  r.think -= dt;
-  if (r.think <= 0) { r.think = .8 + Math.random() * 1.6; r.tgt = (Math.random() - .5) * 10; r.wantBoost = r.energy > .4 && Math.random() < .35; if (Math.random() < .5) { const it = itemsIn(r.s + 10, r.s + 80).find(i => i.t !== 'rock' && (!r.side || i.u * r.side > 0)); if (it) r.tgt = it.u - r.side * forkW(it.s); } }
-  steerSide(r, () => (Math.random() < .5 ? -1 : 1));
-  const g = gapAt(r.s, 210, 0); if (g) r.padT = Math.max(r.padT, .3);
-  const c = r.side * forkW(r.s + 6); let tgt = clamp(r.tgt, -7.5, 7.5) + c; if (r.side && !c) tgt = r.side * 4;
-  for (const k of rocks) { const d = k.s - r.s; if (d > 0 && d < 58) { const gap = k.r + 1.7, off = tgt - k.u; if (Math.abs(off) < gap || Math.abs(r.u - k.u) < gap) tgt = k.u + (r.u >= k.u ? (k.u - c > 5 ? -1 : 1) : (k.u - c < -5 ? 1 : -1)) * (gap + .5); } }
-  for (const o of all) if (o !== r) { const d = o.s - r.s; if (d > 0 && d < 12 && Math.abs(o.u - r.u) < 1.9) tgt = r.u + (r.u > o.u ? 3 : -3); }
-  const want = clamp((clamp(tgt - c, -8, 8) + c - r.u) * .28 - r.uv * .05 + roadCurve(r.s) * r.v * r.v * .05, -1, 1);
-  r.energy = Math.min(1, r.energy + dt * .035); if (r.energy < .05) r.wantBoost = false;
-  let vm = 60 + r.i * 1.5 + Math.sin(r.s * .004 + r.i * 2) * 1.6;
-  if (race && player) { const gap = player.s - r.s; vm += clamp(gap * .08, -10, 14 + r.i); }
-  r.step(dt, want, r.wantBoost && !cap, false, cap || vm, ev);
-}
-
-const V = new T.Vector3();
-export function emitTrail(r, dt, t, P, camD, rate) { // o que cada propulsor levanta do chão
-  const b = biome(r.s), wet = lakeMask(r.s, r.u), hard = frozen(r.s), near = clamp(1.6 - r.h, 0, 1); if (r.v < 4 || near <= 0) return;
-  const sn = smooth(.2, .75, b), pw = r.v / 62 * (1 + r.boost * .7) * near;
-  r.acc += dt * rate * pw * (wet > .5 && hard ? .55 : 1); let n = Math.min(18, Math.floor(r.acc)); r.acc -= Math.floor(r.acc);
-  const ch = Math.cos(r.head), sh = Math.sin(r.head), g = r.gy ?? r.y - HOVER;
-  while (n-- > 0) {
-    const k = Math.floor(Math.random() * 3), q = THRUST[k], side = q[0] ? Math.sign(q[0]) : (Math.random() < .5 ? -1 : 1), grain = Math.random() < (wet > .5 && !hard ? .5 : .34), jit = Math.random() * r.v * dt;
-    V.set(q[0] * 1.05, 0, q[2] - .35).applyMatrix4(r.mat); const x = V.x - sh * jit, z = V.z + ch * jit, y = Math.max(g, 0) + .08;
-    const out = side * (3 + Math.random() * 7.5) * (.6 + pw * .5) + r.uv * .25, back = r.v * (.72 + Math.random() * .3), up = (1 + Math.random() * 3) * (.5 + pw * .6);
-    let c; if (wet > .5 && !hard) c = [.72, .80, .84]; else { const d = .8 + Math.random() * .4; c = [mix(.62, .9, sn) * d, mix(.33, .94, sn) * d, mix(.17, 1, sn) * d]; }
-    P.emit(x, y, z, ch * out + sh * back, grain ? up * 1.9 : up, sh * out - ch * back, grain ? .5 + Math.random() * .4 : .55 + Math.random() * .75, c[0], c[1], c[2], grain ? -(.018 + Math.random() * .035) : .30 + Math.random() * .34, t - Math.random() * dt);
+  function take(id, n) { for (let i = SLOTS - 1; i >= 0 && n > 0; i--) { const s = S.inv[i]; if (s && s.id === id) { const k = Math.min(n, s.n); s.n -= k; n -= k; if (!s.n) S.inv[i] = null; } } }
+  function spend() { const s = held(); if (--s.n <= 0) S.inv[S.sel] = null; }
+  const stations = () => { const o = new Set(['']); for (const p of S.pieces) if (Math.hypot(p.x - S.x, p.z - S.z) < 3.8 && Math.abs(p.y - S.y) < 3) { if (p.k === 'bancada' || p.k === 'fogueira' || p.k === 'forno') o.add(p.k); if (p.k === 'forno') o.add('fogueira'); } return o; };
+  const can = (r, st = stations()) => st.has(r[3]) && Object.entries(r[2]).every(([k, n]) => count(k) >= n);
+  function make(r) {
+    if (!can(r)) { audio.no(); return false; } const bak = S.inv.map(s => s && { ...s }); for (const k in r[2]) take(k, r[2][k]);
+    if (give(r[0], r[1]) > 0) { S.inv = bak; ui.say('A mochila está cheia'); audio.no(); return false; }
+    S.made[r[0]] = (S.made[r[0]] || 0) + r[1]; r[3] === 'fogueira' ? audio.hit(3000, 1500, .5, .15, 1) : audio.make(); G.inv = 1; return true;
   }
+  G.give = give; G.take = take; G.count = count; G.held = held; G.can = can; G.make = make; G.stations = stations;
+  function drop(id, n, x, y, z, k = 1) { drops.push({ id, n, x, y, z, vx: (R() - .5) * 2 * k, vy: 1.6 + R() * 1.6, vz: (R() - .5) * 2 * k, a: R() * 6.28, t: 0 }); if (drops.length > 140) drops.shift(); }
+  G.toss = () => { const s = held(); if (!s) return; const f = [-Math.sin(S.yaw), -Math.cos(S.yaw)]; drops.push({ id: s.id, n: s.n, d: s.d, x: S.x + f[0] * .6, y: S.y + 1.2, z: S.z + f[1] * .6, vx: f[0] * 4, vy: 1.8, vz: f[1] * 4, a: R() * 6, t: -1 }); S.inv[S.sel] = null; G.inv = 1; };
+
+  // ---------- chão, paredes e obstáculos
+  const local = (p, x, z) => { const c = Math.cos(p.a), s = Math.sin(p.a), dx = x - p.x, dz = z - p.z; return [dx * c - dz * s, dx * s + dz * c]; };
+  function boxes(p) { // caixas de colisão no eixo do mundo
+    if (p.bx) return p.bx; const L = p.k === 'piso' ? [[-1.5, -.16, -1.5, 1.5, 0, 1.5]] : p.k === 'cerca' ? [[-1.55, -.4, -.08, 1.55, 1.5, .08]] : p.k === 'porta' ? [[-1.58, 0, -.1, -.6, WALL, .1], [.6, 0, -.1, 1.58, WALL, .1], [-.6, 2.15, -.1, .6, WALL, .1], ...(p.open ? [] : [[-.6, 0, -.06, .6, 2.15, .06]])] : ITEMS[p.k].put === 'muro' ? [[-1.58, 0, -.1, 1.58, WALL, .1]] : p.k === 'telhado' ? [[-1.5, 0, -1.5, 1.5, .5, 1.5], [-1.5, .5, -1.5, 1.5, 1.4, 0]] : [];
+    const q = Math.round(p.a / HALF) & 3, rot = (x, z) => (q === 0 ? [x, z] : q === 1 ? [z, -x] : q === 2 ? [-x, -z] : [-z, x]);
+    return (p.bx = L.map(([a, b, c, d, e, f]) => { const [x0, z0] = rot(a, c), [x1, z1] = rot(d, f); return [p.x + Math.min(x0, x1), p.y + b, p.z + Math.min(z0, z1), p.x + Math.max(x0, x1), p.y + e, p.z + Math.max(z0, z1)]; }));
+  }
+  const terra = (x, z) => { const h = heightAt(x, z); return h < 0 && biome(x, z) > .42 ? 0 : h; }; // lago gelado segura o peso
+  function support(x, z, y, objs) {
+    let h = terra(x, z), m = h < -.05 ? 'água' : biome(x, z) > .5 ? 'neve' : 'terra';
+    for (const p of S.pieces) { const dx = Math.abs(p.x - x), dz = Math.abs(p.z - z); if (dx > 1.7 || dz > 1.7) continue; let q = -1e9; if (p.k === 'piso') { if (dx < 1.55 && dz < 1.55) q = p.y; } else if (p.k === 'telhado') { const [, lz] = local(p, x, z); if (dx < 1.55 && dz < 1.55) q = p.y + 1.55 * (1.5 - lz) / 3 + .1; } else if (FREE[p.k]?.[0] && Math.hypot(dx, dz) < FREE[p.k][0] * .95) q = p.y + FREE[p.k][1]; if (q > h && q <= y + .56) { h = q; m = 'madeira'; } }
+    if (objs) for (const o of objs) if (o.t === 'rock' && !isGone(o)) { const r = radius(o), d = Math.hypot(o.x - x, o.z - z); if (d < r) { const q = o.y + tall(o) * Math.sqrt(1 - d * d / r / r * .9); if (q > h && q <= y + .56) { h = q; m = 'pedra'; } } }
+    return [h, m];
+  }
+  function push(b, rad, high, objs) { // empurra um corpo para fora de troncos, pedras e paredes
+    for (const o of objs) { if (isGone(o) || o.sc < .3) continue; const r = radius(o) + rad, dx = b.x - o.x, dz = b.z - o.z, d = Math.hypot(dx, dz); if (d >= r || d < 1e-5) continue; if (o.t === 'rock') { const rr = radius(o); if (b.y >= o.y + tall(o) * Math.sqrt(Math.max(0, 1 - d * d / rr / rr * .9)) - .56) continue; } b.x += dx / d * (r - d); b.z += dz / d * (r - d); b.bump = 1; }
+    for (const p of S.pieces) {
+      if (Math.abs(p.x - b.x) > 2.6 || Math.abs(p.z - b.z) > 2.6) continue; const f = FREE[p.k];
+      if (f) { if (!f[0] || b.y >= p.y + f[1] - .3 || b.y + high < p.y) continue; const dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz), r = f[0] + rad; if (d < r && d > 1e-5) { b.x += dx / d * (r - d); b.z += dz / d * (r - d); b.bump = 1; } continue; }
+      if (p.k === 'telhado') continue; for (const q of boxes(p)) { if (b.y >= q[4] - .12 || b.y + high <= q[1] || (p.k === 'piso' && b.y >= q[4] - .56)) continue; const cx = clamp(b.x, q[0], q[3]), cz = clamp(b.z, q[2], q[5]), dx = b.x - cx, dz = b.z - cz, d = Math.hypot(dx, dz); if (d >= rad) continue; b.bump = 1; if (d > 1e-5) { b.x += dx / d * (rad - d); b.z += dz / d * (rad - d); } else { const e = [b.x - q[0], q[3] - b.x, b.z - q[2], q[5] - b.z], i = e.indexOf(Math.min(...e)); if (i === 0) b.x = q[0] - rad; else if (i === 1) b.x = q[3] + rad; else if (i === 2) b.z = q[2] - rad; else b.z = q[5] + rad; } }
+    }
+  }
+  const reindex = () => { floors = new Set(); for (const p of S.pieces) if (p.k === 'piso') floors.add(Math.round(p.x / MOD) + ',' + Math.round(p.z / MOD)); props.clearGrass(); G.dirty = G.built = true; };
+  G.blocked = (x, z) => floors.size > 0 && floors.has(Math.round(x / MOD) + ',' + Math.round(z / MOD));
+
+  // ---------- mira
+  const dirv = () => { const c = Math.cos(S.pitch); return [-Math.sin(S.yaw) * c, Math.sin(S.pitch), -Math.cos(S.yaw) * c]; };
+  function slab(q, o, d, pad) { let a = 0, b = 1e9; for (let i = 0; i < 3; i++) { const lo = q[i] - pad, hi = q[i + 3] + pad; if (Math.abs(d[i]) < 1e-6) { if (o[i] < lo || o[i] > hi) return 1e9; continue; } let u = (lo - o[i]) / d[i], v = (hi - o[i]) / d[i]; if (u > v) [u, v] = [v, u]; a = Math.max(a, u); b = Math.min(b, v); } return a <= b ? a : 1e9; }
+  function ball(cx, cy, cz, rx, ry, o, d) { const p = [(o[0] - cx) / rx, (o[1] - cy) / ry, (o[2] - cz) / rx], q = [d[0] / rx, d[1] / ry, d[2] / rx], a = q[0] * q[0] + q[1] * q[1] + q[2] * q[2], b = p[0] * q[0] + p[1] * q[1] + p[2] * q[2], c = p[0] * p[0] + p[1] * p[1] + p[2] * p[2] - 1; if (c < 0) return 0; const e = b * b - a * c; if (e < 0) return 1e9; const r = (-b - Math.sqrt(e)) / a; return r >= 0 ? r : 1e9; }
+  function look(reach) {
+    const o = [S.x, S.y + EYE, S.z], d = dirv(); let best = reach, k = null, ref = null;
+    for (const g of around(S.x, S.z, reach + 2, near)) {
+      if (isGone(g) || g.sc < .2) continue; let q = 1e9;
+      if (g.t === 'rock') q = ball(g.x, g.y + .3 * g.sc * g.sy, g.z, g.sc, .85 * g.sc * g.sy, o, d);
+      else { const r = Math.max(.34, radius(g) + .1), a = d[0] * d[0] + d[2] * d[2], px = o[0] - g.x, pz = o[2] - g.z, b = px * d[0] + pz * d[2], c = px * px + pz * pz - r * r, e = b * b - a * c; if (e > 0 && a > 1e-6) { q = Math.max(0, (-b - Math.sqrt(e)) / a); const y = o[1] + d[1] * q; if (y < g.y - .2 || y > g.y + tall(g) * .95 || b > 0) q = 1e9; } }
+      if (q < best) { best = q; k = 'obj'; ref = g; }
+    }
+    for (const p of pigs) if (!p.dead) { const q = ball(p.x, p.y + .5 * p.sc, p.z, .62 * p.sc, .5 * p.sc, o, d); if (q < best) { best = q; k = 'pig'; ref = p; } }
+    for (const p of S.pieces) { if (Math.abs(p.x - S.x) > reach + 2 || Math.abs(p.z - S.z) > reach + 2) continue; const f = FREE[p.k]; let q = 1e9; if (f) { const r = Math.max(f[0] * .85, p.k === 'fogueira' ? .5 : .13); q = slab([p.x - r, p.y, p.z - r, p.x + r, p.y + f[1], p.z + r], o, d, .03); } else for (const b of boxes(p)) q = Math.min(q, slab(p.k === 'cerca' ? [b[0], b[1], b[2], b[3], b[4] - .3, b[5]] : b, o, d, .02)); if (p.k === 'porta' && p.open) q = Math.min(q, slab([p.x - 1, p.y, p.z - 1, p.x + 1, p.y + 2.1, p.z + 1], o, d, -.15) + .5); if (q < best) { best = q; k = 'piece'; ref = p; } }
+    for (let q = .2; q < best; q += .12) if (o[1] + d[1] * q < terra(o[0] + d[0] * q, o[2] + d[2] * q)) { best = q; k = 'ground'; ref = null; break; }
+    // no celular a mira perdoa: sem nada na cruz, vale a pedra ou o porco logo à frente
+    const h = held(), it = h && ITEMS[h.id]; if ((!k || k === 'ground') && reach < 4 && !it?.put && it?.tool !== 'pa') {
+      let bs = 1, to = null; const hd = Math.hypot(d[0], d[2]) || 1, ease = (x, y, z, r, kk, g) => {
+        const dx = x - o[0], dy = y - o[1], dz = z - o[2], q = Math.hypot(dx, dz), l = Math.hypot(q, dy); if (q - r > 2.6 || q < .05 || dx * d[0] + dz * d[2] < 0) return;
+        const c = Math.max(0, Math.abs(dx * d[2] - dz * d[0]) / hd - r * .8) / .45 + Math.abs(Math.atan2(dy, q) - S.pitch) * .9; if (c < bs) { bs = c; k = kk; ref = g; best = Math.max(.3, l - r * .8); to = [dx / l, dy / l, dz / l]; }
+      };
+      for (const g of near) if (g.t === 'rock' && g.sc >= .2 && !isGone(g)) ease(g.x, g.y + .3 * g.sc * g.sy, g.z, radius(g), 'obj', g); for (const p of pigs) if (!p.dead) ease(p.x, p.y + .5 * p.sc, p.z, .5, 'pig', p);
+      if (to) d.splice(0, 3, ...to);
+    }
+    ray.k = k; ray.ref = ref; ray.t = best; ray.x = o[0] + d[0] * best; ray.y = o[1] + d[1] * best; ray.z = o[2] + d[2] * best; return ray;
+  }
+  const HP = { tree: o => 10 * o.sc, pine: o => 10 * o.sc, cactus: o => 5 * o.sc, rock: o => 4 + 7 * o.sc };
+  const NAME = { tree: 'Árvore', pine: 'Pinheiro', cactus: 'Cacto', rock: 'Pedra' };
+  G.label = () => { // nome e quanto falta para quebrar
+    const o = ray.ref; if (ray.k === 'obj') { if (o.born !== undefined && o.sc < .5) return ['Muda crescendo', null]; const m = HP[o.t](o); return [o.ore === 2 ? 'Pedra com carvão' : o.ore === 3 ? 'Pedra com ferro' : NAME[o.t], o.hit ? 1 - o.hit / m : null]; }
+    if (ray.k === 'pig') return ['Porco', o.hp < 10 ? o.hp / 10 : null]; if (ray.k === 'piece') return [ITEMS[o.k].name, o.hit ? 1 - o.hit / 6 : null]; return null;
+  };
+
+  // ---------- pancada
+  const puff = (n, x, y, z, c, sp = 1, sz = .035, life = .7) => { for (let i = 0; i < n; i++) { const v = .7 + R() * .6; parts.emit(x, y, z, (R() - .5) * 4 * sp, (R() * 2.6 + .4) * sp, (R() - .5) * 4 * sp, life * (.6 + R() * .7), c[0] * v, c[1] * v, c[2] * v, -sz * (.5 + R()), t); } };
+  const dust = (n, x, y, z, c, sz = .35, sp = 1) => { for (let i = 0; i < n; i++) parts.emit(x + (R() - .5) * .5, y + R() * .2, z + (R() - .5) * .5, (R() - .5) * 2.4 * sp, R() * 1.1 * sp, (R() - .5) * 2.4 * sp, .8 + R() * .9, c[0], c[1], c[2], sz * (.6 + R() * .7), t); };
+  const EARTH = [.42, .2, .1], WHITE = [.8, .85, .95], WOODC = [.55, .34, .16], LEAFC = [.3, .24, .06], PINEC = [.07, .13, .07], ROCKC = [.35, .32, .29]; G.dust = dust; G.puff = puff;
+  const ground = (x, z) => (biome(x, z) > .5 ? WHITE : EARTH);
+  function wear() { const s = held(); if (s && s.d !== undefined) { if (--s.d <= 0) { S.inv[S.sel] = null; ui.say(`${ITEMS[s.id].name} quebrou`); audio.crack(); } G.inv = 1; } }
+  function strike() {
+    look(3.5); const s = held(), it = s && ITEMS[s.id], pow = it?.hit || HAND, o = ray.ref, { x, y, z } = ray; if (!ray.k) return;
+    if (ray.k === 'obj') {
+      if (o.t === 'rock') { const tier = it?.tool === 'picareta' ? it.tier : 0; if (!tier || (o.ore === 3 && tier < 2)) { audio.stone(); puff(3, x, y, z, ROCKC, .7); me.shake = .12; ui.say(o.ore === 3 ? 'Ferro pede uma picareta de pedra' : 'Pedra só quebra com picareta'); return; } }
+      o.hit += pow[o.t === 'rock' ? 1 : 0]; const c = o.t === 'rock' ? (o.ore === 2 ? [.06, .06, .07] : ROCKC) : o.t === 'cactus' ? [.12, .2, .07] : WOODC; puff(9, x, y, z, c, 1, .032); o.t === 'rock' ? audio.stone() : audio.chop(); me.shake = .16; wear();
+      if (o.t !== 'rock' && o.t !== 'cactus') { props.uHit.value.set(o.x, o.z, 1, 0); for (let i = 0; i < 5; i++) { const a = R() * 6.28, r = R() * 1.8, l = o.t === 'pine' ? (biome(o.x, o.z) > .5 ? WHITE : PINEC) : LEAFC; parts.emit(o.x + Math.cos(a) * r, o.y + tall(o) * (.5 + R() * .3), o.z + Math.sin(a) * r, 0, -.2, 0, 1.6, ...l, -.05, t); } }
+      if (o.hit >= HP[o.t](o)) broke(o); return;
+    }
+    if (ray.k === 'pig') { hitPig(o, pow[2]); wear(); me.shake = .12; return; }
+    if (ray.k === 'piece') { o.hit = (o.hit || 0) + pow[0]; o.hitT = t; audio.chop(); puff(6, x, y, z, WOODC); me.shake = .1; if (o.hit >= 6) { S.pieces.splice(S.pieces.indexOf(o), 1); drop(o.k, 1, o.x, o.y + .5, o.z); reindex(); } return; }
+    const g = ground(x, z); if (it?.tool === 'pa') { G.scoop = (G.scoop || 0) + pow[3]; audio.dirt(); puff(8, x, y + .05, z, g, .8, .05); wear(); if (G.scoop >= 4) { G.scoop = 0; if (dig(x, z, -.5) < -.05) { terrain.touch(x, z, 2); props.clearGrass(); drop('terra', 1, x, y + .3, z, .5); dust(5, x, y, z, g); G.dirty = true; } else ui.say('Fundo demais para cavar'); } }
+    else if (it?.tool === 'picareta' || it?.tool === 'machado' || !s || !it?.food) { audio.dirt(); puff(5, x, y + .05, z, g, .6, .04); if (biome(x, z) < .5 && terra(x, z) > .6 && R() < .22) drop('fibra', 1, x, y + .2, z, .4); }
+  }
+  function broke(o) {
+    remove(o); G.dirty = true;
+    if (o.t === 'rock') { const n = 2 + Math.round(o.sc * 2.2); for (let i = 0; i < n; i++) drop('pedra', 1, o.x, o.y + .4, o.z); if (o.ore) for (let i = 0; i < 1 + Math.round(o.sc * 1.4); i++) drop(o.ore === 2 ? 'carvao' : 'ferro', 1, o.x, o.y + .5, o.z); puff(26, o.x, o.y + .4, o.z, ROCKC, 1.5, .06); dust(10, o.x, o.y + .3, o.z, ROCKC, .5); audio.fall(); me.shake = .35; return; }
+    if (o.t === 'cactus' || o.sc < .5) { for (let i = 0; i < 2; i++) drop('fibra', 1, o.x, o.y + 1, o.z); puff(20, o.x, o.y + 1, o.z, [.12, .2, .07], 1.2, .06); audio.crack(); return; }
+    // tomba para longe de quem cortou
+    const d = Math.atan2(o.x - S.x, o.z - S.z) + (R() - .5) * .5; fell.push({ o: { ...o }, d, a: .03, v: .12, t: 0, land: 0, m: new T.Matrix4() }); audio.crack();
+  }
+  const Q = new T.Quaternion(), Q2 = new T.Quaternion(), AX = new T.Vector3(), UP = new T.Vector3(0, 1, 0), V1 = new T.Vector3(), V2 = new T.Vector3();
+  function falling(dt) {
+    for (let i = fell.length - 1; i >= 0; i--) {
+      const f = fell[i], o = f.o, L = tall(o) * .72, dx = Math.sin(f.d), dz = Math.cos(f.d); f.t += dt;
+      if (!f.land) { f.v += Math.sin(f.a) * 2.7 * dt; f.a += f.v * dt; const x = o.x + dx * Math.sin(f.a) * L, z = o.z + dz * Math.sin(f.a) * L, y = o.y + Math.cos(f.a) * L; if (y < Math.max(terra(x, z), 0) + .35 * o.sc || f.a > 2) { f.land = 1e-4; audio.fall(); me.shake = Math.max(me.shake, .7 * smooth(16, 3, Math.hypot(S.x - o.x, S.z - o.z))); for (let k = 1; k < 7; k++) { const q = k / 6 * L * 1.2, px = o.x + dx * q, pz = o.z + dz * q; dust(3, px, terra(px, pz) + .2, pz, ground(px, pz), .8, 1.5); puff(5, px, terra(px, pz) + .8, pz, o.t === 'pine' ? PINEC : LEAFC, 1.1, .08, 1.3); } } }
+      else if ((f.land += dt) > .75) { const n = 3 + Math.round(o.sc * 2); for (let k = 0; k < n; k++) { const q = .8 + k / n * L, px = o.x + dx * q, pz = o.z + dz * q; drop('madeira', 1, px, Math.max(terra(px, pz), 0) + .5, pz, .4); } const q = L * .9, px = o.x + dx * q, pz = o.z + dz * q, py = Math.max(terra(px, pz), 0) + .6; drop('graveto', 1 + (R() * 2 | 0), px, py, pz); if (R() < .75) drop('fibra', 1 + (R() * 2 | 0), px, py, pz); if (R() < .6) drop('muda', 1, px, py, pz); if (o.t === 'tree' && R() < .5) drop('pequi', 1 + (R() * 2 | 0), px, py, pz); for (let k = 0; k < 24; k++) puff(1, o.x + dx * R() * L * 1.2 + R() - .5, py + R() * .6, o.z + dz * R() * L * 1.2 + R() - .5, o.t === 'pine' ? PINEC : LEAFC, .7, .09, 1.2); fell.splice(i, 1); continue; }
+      AX.set(dz, 0, -dx); Q.setFromAxisAngle(AX, f.a); Q2.setFromAxisAngle(UP, o.r); f.m.compose(V1.set(o.x, o.y + .3 * Math.min(1, f.a), o.z), Q.multiply(Q2), V2.set(o.sc, o.sc * o.sy, o.sc));
+    }
+  }
+
+  // ---------- coisas soltas no chão
+  function loose(dt) {
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const d = drops[i]; d.t += dt; const dx = S.x - d.x, dy = S.y + .7 - d.y, dz = S.z - d.z, q = Math.hypot(dx, dy, dz);
+      if (d.t > .55 && q < 2.1 && !me.dead) {
+        if (q < .75) { const left = give(d.id, d.n, d.d), n = d.n - left; if (n > 0) { S.got[d.id] = (S.got[d.id] || 0) + n; ui.got(d.id, n); audio.pick(); G.inv = 1; } if (!left) { drops.splice(i, 1); continue; } d.n = left; d.t = -2; if (t - (G.fullT || -9) > 4) { G.fullT = t; ui.say('A mochila está cheia'); } }
+        else { const k = dt * (10 - q * 3) / q; d.x += dx * k; d.y += dy * k; d.z += dz * k; continue; }
+      }
+      if (d.t > 420) { drops.splice(i, 1); continue; } if (d.rest) continue;
+      d.vy -= 13 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt; const h = Math.max(support(d.x, d.z, d.y + .1)[0], -.02); if (d.y < h) { d.y = h; if (d.vy < -1.2) { d.vy *= -.32; d.vx *= .55; d.vz *= .55; } else { d.vy = 0; d.vx *= Math.exp(-9 * dt); d.vz *= Math.exp(-9 * dt); if (Math.hypot(d.vx, d.vz) < .05) d.rest = 1; } }
+    }
+  }
+
+  // ---------- o porco
+  const newPig = (x, z, home) => ({ x, z, y: terra(x, z), yaw: R() * 6.28, ty: R() * 6.28, st: 'pasta', w: R() * 4, ph: R() * 6, sp: 0, hp: 10, hurt: 0, head: 0, sc: .88 + R() * .24, dead: 0, home, say: 2 + R() * 12 });
+  function hitPig(p, d) { p.hp -= d; p.hurt = 1; p.st = 'foge'; p.w = 5 + R() * 3; p.ty = Math.atan2(-(p.x - S.x), -(p.z - S.z)) + (R() - .5) * .7; p.vy = 2.4; audio.flesh(); audio.oink(.3, true); puff(6, p.x, p.y + .6, p.z, [.5, .3, .22], .7); if (p.hp <= 0) p.dead = 1e-4; for (const q of pigs) if (q !== p && Math.hypot(q.x - p.x, q.z - p.z) < 9) { q.st = 'foge'; q.w = 3; q.ty = p.ty + (R() - .5); } }
+  let herd = 1; const pn = [];
+  function pigsStep(dt) {
+    if ((herd -= dt) < 0) { // mantém uns bandos por perto, nascendo fora da vista
+      herd = 3; for (let i = pigs.length - 1; i >= 0; i--) if (!pigs[i].home && Math.hypot(pigs[i].x - S.x, pigs[i].z - S.z) > 130) pigs.splice(i, 1);
+      for (const p of pigs) p.home = S.pieces.some(q => Math.hypot(q.x - p.x, q.z - p.z) < 7);
+      if (pigs.filter(p => !p.home).length < 7) for (let k = 0; k < 12; k++) { const a = R() * 6.28, q = 42 + R() * 45, x = S.x + Math.cos(a) * q, z = S.z + Math.sin(a) * q; if (q < 70 && Math.cos(a) * -Math.sin(S.yaw) + Math.sin(a) * -Math.cos(S.yaw) > .3) continue; if (heightAt(x, z) < .7 || Math.abs(heightAt(x + 2, z) - heightAt(x, z)) > 1.4) continue; const n = 2 + (R() * 2 | 0); for (let i = 0; i < n; i++) pigs.push(newPig(x + i * 1.6, z + (R() - .5) * 3)); break; }
+    }
+    for (let i = pigs.length - 1; i >= 0; i--) {
+      const p = pigs[i], far = Math.hypot(p.x - S.x, p.z - S.z); p.hurt = Math.max(0, p.hurt - dt * 3);
+      if (p.dead) { p.dead += dt; p.sp = 0; if (p.dead > 1.3) { const n = 1 + Math.round(R() * 1.4); for (let k = 0; k < n; k++) drop('carne', 1, p.x, p.y + .4, p.z, .5); dust(9, p.x, p.y + .3, p.z, [.6, .5, .45], .5); pigs.splice(i, 1); } continue; }
+      if ((p.w -= dt) < 0) { const k = R(); if (k < .5) { p.st = 'anda'; p.w = 2 + R() * 5; p.ty = p.yaw + (R() - .5) * 2.6; } else if (k < .85) { p.st = 'pasta'; p.w = 3 + R() * 5; } else { p.st = 'olha'; p.w = 1.5 + R() * 2; } }
+      const v = p.st === 'foge' ? 5.1 : p.st === 'anda' ? .85 : 0; p.sp += (v - p.sp) * (1 - Math.exp(-6 * dt)); let dy = ((p.ty - p.yaw + 9.4248) % 6.2832) - 3.1416; if (dy < -3.1416) dy += 6.2832; p.yaw += clamp(dy, -1, 1) * dt * (p.st === 'foge' ? 6 : 2.2);
+      const hd = p.st === 'pasta' ? .75 + Math.sin(t * 5 + p.ph) * .07 : p.st === 'olha' ? -.15 : 0; p.head += (hd - p.head) * (1 - Math.exp(-4 * dt)); p.ph += p.sp * dt * (p.st === 'foge' ? 5.2 : 7.5);
+      if ((p.say -= dt) < 0) { p.say = 5 + R() * 14; audio.oink(.13 * smooth(24, 3, far), false); }
+      if (p.sp > .03) {
+        const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), ox = p.x, oz = p.z, ah = heightAt(p.x + fx * 1.4, p.z + fz * 1.4); if ((ah < .25 && biome(p.x, p.z) < .42) || Math.abs(ah - p.y) > 1.7) { p.ty = p.yaw + 1.9 * (p.ph % 2 < 1 ? 1 : -1); p.sp *= .5; }
+        p.x += fx * p.sp * dt; p.z += fz * p.sp * dt; p.bump = 0; if (far < 60 || p.home) { push(p, .42 * p.sc, .8, around(p.x, p.z, 3, pn)); if (p.bump && Math.hypot(p.x - ox, p.z - oz) < p.sp * dt * .6) p.ty += dt * 4; }
+      }
+      for (const q of pigs) if (q !== p && !q.dead) { const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz); if (d < .8 && d > 1e-4) { p.x += dx / d * (.8 - d) * .3; p.z += dz / d * (.8 - d) * .3; } }
+      const g = support(p.x, p.z, p.y)[0]; p.vy = (p.vy || 0) - 14 * dt; p.y += p.vy * dt; if (p.y < g) { p.y = g; p.vy = 0; }
+      if (far < 50) { const e = .45, fx = -Math.sin(p.yaw) * e, fz = -Math.cos(p.yaw) * e, a = Math.atan2(support(p.x + fx, p.z + fz, p.y)[0] - support(p.x - fx, p.z - fz, p.y)[0], 2 * e); p.tilt = (p.tilt || 0) + (clamp(a, -.6, .6) - (p.tilt || 0)) * Math.min(1, dt * 8); }
+    }
+  }
+
+  // ---------- construir
+  const at = (k, x, y, z) => S.pieces.find(p => p.k === k && Math.abs(p.x - x) < .3 && Math.abs(p.z - z) < .3 && Math.abs(p.y - y) < .6);
+  const wallAt = (x, y, z) => S.pieces.find(p => ITEMS[p.k].put === 'muro' && Math.abs(p.x - x) < .3 && Math.abs(p.z - z) < .3 && Math.abs(p.y - y) < .9);
+  const edges = (cx, cz) => [[cx, cz - 1.5, 0], [cx, cz + 1.5, 0], [cx - 1.5, cz, HALF], [cx + 1.5, cz, HALF]];
+  function aim() {
+    const s = held(), it = s && ITEMS[s.id]; if (!it?.put) return null; const k = s.id; look(6); const d = dirv(), fl = Math.hypot(d[0], d[2]) || 1, f = [d[0] / fl, d[2] / fl];
+    if (it.put === 'terra' || it.put === 'muda') { const ok = ray.k === 'ground' && ray.t < 4.5 && ray.y > (it.put === 'muda' ? .4 : -9) && !G.blocked(ray.x, ray.z); return { k, x: ray.x, y: ray.y, z: ray.z, a: 0, ok, why: 'Mire no chão', plain: it.put }; }
+    if (it.put === 'livre') {
+      const a = Math.atan2(-f[0], -f[1]) + Math.PI; if (k === 'tocha' && ray.k === 'piece' && ITEMS[ray.ref.k].put === 'muro' && ray.t < 4.5) { const along = Math.abs(Math.cos(ray.ref.a)) > .5, n = along ? [0, S.z > ray.ref.z ? 1 : -1] : [S.x > ray.ref.x ? 1 : -1, 0]; return { k, x: along ? ray.x : ray.ref.x + n[0] * .13, y: ray.y - .35, z: along ? ray.ref.z + n[1] * .13 : ray.z, a: Math.atan2(n[0], n[1]), w: 1, ok: true }; }
+      const q = Math.min(ray.k ? ray.t * Math.hypot(d[0], d[2]) : 3, 4), x = S.x + f[0] * Math.max(q, 1.2), z = S.z + f[1] * Math.max(q, 1.2), y = support(x, z, Math.max(S.y, ray.k ? ray.y : S.y) + .2)[0], r = FREE[k][0] || .2, flat = Math.max(...[[r, 0], [-r, 0], [0, r], [0, -r]].map(([p, o]) => Math.abs(support(x + p, z + o, y + .3)[0] - y)));
+      const hit = around(x, z, 3, near).some(o => !isGone(o) && Math.hypot(o.x - x, o.z - z) < radius(o) + r) || S.pieces.some(p => FREE[p.k] && Math.hypot(p.x - x, p.z - z) < FREE[p.k][0] + r && Math.abs(p.y - y) < 1.2); return { k, x, y, z, a, ok: !hit && flat < .7 && y > -.02, why: hit ? 'Não cabe aqui' : 'Procure um lugar mais plano' };
+    }
+    // peças de casa encaixam numa grade de 3 m
+    const reach = ray.k ? Math.min(ray.t * Math.hypot(d[0], d[2]), 4.4) : 4.2, px = S.x + f[0] * Math.max(1.2, reach), pz = S.z + f[1] * Math.max(1.2, reach), up = S.pitch > .32; let ci = Math.round(px / MOD) * MOD, cj = Math.round(pz / MOD) * MOD;
+    const tops = (cx, cz) => edges(cx, cz).flatMap(([x, z]) => S.pieces.filter(p => ITEMS[p.k].put === 'muro' && p.k !== 'cerca' && Math.abs(p.x - x) < .3 && Math.abs(p.z - z) < .3).map(p => p.y + WALL));
+    if (it.put === 'piso') {
+      const nb = (cx, cz) => S.pieces.filter(p => p.k === 'piso' && Math.abs(p.x - cx) + Math.abs(p.z - cz) < MOD + .3).map(p => p.y).filter(y => Math.abs(y - S.y) < 1.6);
+      if (up) { const c = Math.round(S.x / MOD) * MOD, e = Math.round(S.z / MOD) * MOD, U = tops(ci, cj).length ? [ci, cj] : [c, e], y = tops(...U).sort((a, b) => a - b).find(y => y > S.y + 1); if (y !== undefined) { const Y = y + SLAB - WALL; return { k, x: U[0], y: Y, z: U[1], a: 0, ok: !at('piso', U[0], Y, U[1]), why: 'Já tem piso aqui' }; } }
+      if (nb(ci, cj).length && at('piso', ci, nb(ci, cj)[0], cj)) { if (Math.abs(f[0]) > Math.abs(f[1])) ci += Math.sign(f[0]) * MOD; else cj += Math.sign(f[1]) * MOD; }
+      const cs = [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5], [0, 0]].map(([a, b]) => heightAt(ci + a, cj + b)), hi = Math.max(...cs), lo = Math.min(...cs), n = nb(ci, cj), y = n.length ? n[0] : hi + .12, tree = around(ci, cj, 2.4, near).some(o => !isGone(o) && Math.abs(o.x - ci) < 1.5 + radius(o) && Math.abs(o.z - cj) < 1.5 + radius(o));
+      return { k, x: ci, y, z: cj, a: 0, ok: !tree && !at('piso', ci, y, cj) && hi < y + .35 && lo > y - 2.6, why: tree ? 'Tem algo no caminho: quebre antes' : at('piso', ci, y, cj) ? 'Já tem piso aqui' : 'O chão é torto demais aqui' };
+    }
+    if (it.put === 'muro') {
+      let best = null, bs = 1e9; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const [x, z, r] of edges(ci + a * MOD, cj + b * MOD)) {
+        const q = Math.hypot(x - px, z - pz); if (q > 3 || (Math.abs(r ? S.x - x : S.z - z) < .75 && Math.abs(r ? S.z - z : S.x - x) < 2)) continue; let y = null; if (k !== 'cerca') for (const p of S.pieces) if (p.k === 'piso' && Math.abs(p.y - S.y) < 1.3 && Math.abs(p.x - x) + Math.abs(p.z - z) < 1.8) y = p.y;
+        const has = y !== null; if (y === null) y = Math.min(heightAt(x + (r ? 0 : 1.4), z + (r ? 1.4 : 0)), heightAt(x - (r ? 0 : 1.4), z - (r ? 1.4 : 0))) + .02; let w = wallAt(x, y, z); if (w && up && k !== 'cerca') { while (w) { y = w.y + SLAB; w = wallAt(x, y, z); } } // olhando para cima, empilha
+        const sc = q + Math.max(0, 2.3 - Math.abs(r ? S.x - x : S.z - z)) * .6 - (has ? 1.1 : 0) + (w ? 2.5 : 0) - Math.abs(r ? f[0] : f[1]) * .5; if (sc < bs) { bs = sc; best = { k, x, y, z, a: r, ok: !w && Math.abs(y - S.y) < 7, why: 'Já tem parede aqui' }; }
+      }
+      if (best && around(best.x, best.z, 2, near).some(o => !isGone(o) && Math.abs(o.x - best.x) < (best.a ? .2 : 1.5) + radius(o) && Math.abs(o.z - best.z) < (best.a ? 1.5 : .2) + radius(o))) { best.ok = false; best.why = 'Tem algo no caminho: quebre antes'; } return best;
+    }
+    let best = null, bs = 1e9; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const x = Math.round(S.x / MOD + f[0] * .45) * MOD + a * MOD, z = Math.round(S.z / MOD + f[1] * .45) * MOD + b * MOD, y = Math.max(-1e9, ...tops(x, z)); if (y < -1e8 || at('telhado', x, y, z)) continue; const q = Math.hypot(x - px, z - pz); if (q < bs) { bs = q; best = { k, x, y, z, ok: true }; } }
+    if (!best) return { k, x: ci, y: S.y + 2.7, z: cj, a: 0, ok: false, why: 'O telhado vai em cima de paredes' }; best.a = ((Math.round(Math.atan2(-f[0], -f[1]) / HALF) % 4) + 4) % 4 * HALF; return best;
+  }
+  function place() {
+    const g = aim(); if (!g) return; if (!g.ok) { ui.say(g.why || 'Não dá para colocar aqui'); audio.no(); return; }
+    if (g.plain === 'terra') { if (dig(g.x, g.z, .4) < .05) { ui.say('Alto demais para aterrar'); return; } terrain.touch(g.x, g.z, 2); props.clearGrass(); audio.dirt(); dust(4, g.x, g.y + .2, g.z, EARTH); }
+    else if (g.plain === 'muda') { plant(biome(g.x, g.z) > .4 ? 'pine' : 'tree', g.x, g.z, S.time); audio.dirt(); ui.say('Em uns minutos vira árvore'); }
+    else { const p = { k: g.k, x: g.x, y: g.y, z: g.z, a: g.a }; if (g.w) p.w = 1; S.pieces.push(p); S.put[g.k] = (S.put[g.k] || 0) + 1; audio.place(); dust(4, g.x, g.y + .1, g.z, ground(g.x, g.z), .3); reindex(); }
+    spend(); G.inv = 1; G.dirty = true;
+  }
+  // o que o botão Usar faz agora
+  G.action = () => { const s = held(), it = s && ITEMS[s.id], p = ray.k === 'piece' && ray.t < 3.8 ? ray.ref : null; if (p?.k === 'porta') return p.open ? 'Fechar' : 'Abrir'; if (p?.k === 'cama') return 'Dormir'; if (p && (p.k === 'bancada' || p.k === 'forno' || p.k === 'fogueira') && !(it?.put && it.put !== 'livre')) return 'Usar'; if (it?.put) return it.put === 'muda' ? 'Plantar' : 'Colocar'; if (it?.food) return 'Comer'; return null; };
+  G.act = () => {
+    if (me.dead || me.sleep) return; const a = G.action(), p = ray.ref; if (!a) return;
+    if (a === 'Abrir' || a === 'Fechar') { p.open = !p.open; p.bx = null; audio.hit(600, 300, .2, .3, 2); G.built = true; } else if (a === 'Usar') ui.bag();
+    else if (a === 'Dormir') { S.home = [p.x + Math.cos(p.a) * 1.2, p.z - Math.sin(p.a) * 1.2]; if (!isNight(S.time)) return ui.say('Você acorda aqui se desmaiar. Dormir, só à noite'); me.sleep = 1e-4; }
+    else if (a === 'Comer') { if (S.food > 97) return ui.say('Você está sem fome'); const it = ITEMS[held().id]; S.food = Math.min(100, S.food + it.food); S.hp = Math.min(100, S.hp + it.food * .15); spend(); audio.eat(); me.eat = .5; G.inv = 1; } else place();
+  };
+
+  // ---------- a pessoa
+  function hurt(n, why) { if (me.dead) return; S.hp -= n; me.hurt = 1; audio.hurt(); navigator.vibrate?.(50); if (S.hp <= 0) { S.hp = 0; me.dead = 1e-4; ui.say(why || 'Você desmaiou', 3); } }
+  function walk(dt) {
+    let mx = inp.mx, mz = inp.mz; const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; } const run = l > .92 && mz > .4 && S.food > 6, sp = me.swim ? 2.5 : run ? 6.6 : 4.1; me.run += ((run && !me.swim ? 1 : 0) - me.run) * (1 - Math.exp(-6 * dt));
+    const s = Math.sin(S.yaw), c = Math.cos(S.yaw), wx = (mx * c - mz * s) * sp, wz = (-mx * s - mz * c) * sp, k = 1 - Math.exp(-(me.ground ? 11 : me.swim ? 4 : 2.2) * dt); me.vx += (wx - me.vx) * k; me.vz += (wz - me.vz) * k;
+    const objs = around(S.x, S.z, 4, near), ox = S.x, oz = S.z, y0 = S.y, b = { x: S.x + me.vx * dt, z: S.z + me.vz * dt, y: S.y }; push(b, .32, 1.75, objs);
+    const g0 = terra(ox, oz), g1 = terra(b.x, b.z), run2 = Math.hypot(b.x - ox, b.z - oz); if (me.ground && g1 > y0 + .02 && g1 - g0 > run2 * 1.45) { // barranco: escorrega de lado em vez de subir
+      const e = .3, nx = terra(ox + e, oz) - terra(ox - e, oz), nz = terra(ox, oz + e) - terra(ox, oz - e), nl = Math.hypot(nx, nz) || 1, q = ((b.x - ox) * nx + (b.z - oz) * nz) / nl; if (q > 0) { b.x -= nx / nl * q; b.z -= nz / nl * q; } }
+    S.x = b.x; S.z = b.z; const [g, m] = support(S.x, S.z, S.y, objs); me.mat = m; const water = m === 'água' && g < -.95;
+    me.swim = water && S.y < -.7; if (me.swim) { me.vy += (clamp(-1.08 + Math.sin(t * 1.7) * .05 - S.y, -1, 1) * 5 - me.vy) * (1 - Math.exp(-5 * dt)); S.y += me.vy * dt; me.ground = false; if (inp.jump) me.vy = 1.4; }
+    else {
+      if (inp.jump && me.ground) { me.vy = 5.9; me.ground = false; audio.step(m, 1); } me.vy -= 16 * dt; S.y += me.vy * dt;
+      if (me.vy > 0) for (const p of S.pieces) if (p.k === 'piso' && Math.abs(p.x - S.x) < 1.6 && Math.abs(p.z - S.z) < 1.6 && S.y + 1.75 > p.y - .16 && S.y < p.y - 1) { me.vy = 0; S.y = p.y - .16 - 1.75; }
+      const stick = me.ground && me.vy <= 0 && S.y - g < .5; if (S.y <= g || stick) { if (!me.ground && me.vy < -4) { audio.step(m, 1); me.dip = Math.min(1, -me.vy / 12); if (m !== 'água' && me.vy < -11.5) hurt((-me.vy - 11) * 7, 'A queda foi alta demais'); } S.y = g; me.vy = 0; me.ground = true; } else me.ground = false;
+    }
+    me.speed = Math.hypot(S.x - ox, S.z - oz) / dt; if (me.ground || me.swim) { me.bob += me.speed * dt * (me.swim ? 1 : 1.55); const q = Math.floor(me.bob / Math.PI); if (q !== me.stepK && me.speed > .8) { me.stepK = q; audio.step(m, me.run > .5); if (me.run > .6 && m !== 'água' && m !== 'madeira') dust(1, S.x, S.y + .05, S.z, ground(S.x, S.z), .25, .5); } }
+    me.lift = (me.lift || 0) + (y0 - S.y > -.6 && S.y > y0 && me.ground ? y0 - S.y : 0); me.lift *= Math.exp(-14 * dt); me.dip = (me.dip || 0) * Math.exp(-7 * dt); // sobe degraus sem tranco
+  }
+  function body(dt) {
+    S.food = Math.max(0, S.food - dt * (.075 + me.run * .11)); if (S.food > 62 && S.hp < 100) { S.hp = Math.min(100, S.hp + dt * 1.6); } if (S.food <= 0 && S.hp > 12) S.hp -= dt * .9;
+    if (S.food < 18 && !G.hungry) { G.hungry = 1; ui.say('Você está com fome'); } else if (S.food > 40) G.hungry = 0;
+    for (const p of S.pieces) if (p.k === 'fogueira' && Math.hypot(p.x - S.x, p.z - S.z) < .5 && Math.abs(S.y - p.y) < .6 && me.hurt < .3) hurt(7, 'O fogo queima');
+    if (me.dead) { me.dead += dt; if (me.dead > 2.6) { me.dead = 0; S.hp = 60; S.food = Math.max(S.food, 40); const [x, z] = S.home || [0, 0]; S.x = x; S.z = z; S.y = support(x, z, 1e3)[0] + .05; me.vx = me.vy = me.vz = 0; G.warp = 1; ui.say(S.home ? 'Você acordou na sua cama' : 'Você acordou onde começou'); } }
+    if (me.sleep) { me.sleep += dt; if (me.sleep > 1.4 && !me.slept) { me.slept = 1; S.time += ((1 - cycle(S.time) + .05) % 1) * DAY; S.hp = 100; S.food = Math.max(20, S.food - 12); S.slept++; G.warp = 1; } if (me.sleep > 2.8) { me.sleep = me.slept = 0; ui.say('Bom dia'); } }
+  }
+  let gr = 0;
+  G.step = (dt, live) => {
+    t += dt; S.time += dt; me.cool -= dt; me.shake = Math.max(0, me.shake - dt * 1.4); me.hurt = Math.max(0, me.hurt - dt * 1.6); me.eat = Math.max(0, (me.eat || 0) - dt); const h = props.uHit.value; if (h.z > 0) h.z = Math.max(0, h.z - dt * 3.2);
+    if (live && !me.dead && !me.sleep) { walk(dt); if (inp.hit && me.cool <= 0) { me.cool = .44; me.swing = 1e-4; me.hitAt = .15; audio.whoosh(); } }
+    if (me.swing) { me.swing += dt; if (me.hitAt && me.swing >= me.hitAt) { me.hitAt = 0; if (live) strike(); } if (me.swing > .4) me.swing = 0; }
+    if (live) { body(dt); if (!S.snow && biome(S.x, S.z) > .5) { S.snow = 1; ui.say('Você chegou na neve'); } while (S.step < STEPS.length && STEPS[S.step][1](S)) { S.step++; audio.done(); } }
+    falling(dt); loose(dt); pigsStep(dt); if ((gr -= dt) < 0) { gr = .5; if (grow(S.time)) G.dirty = true; for (const p of S.pieces) if (p.hit && t - p.hitT > 5) p.hit = 0; }
+  };
+  G.look = look; G.aim = aim; G.support = support; G.newPig = newPig; G.dirv = dirv; G.reindex = reindex; G.hurt = hurt; G.broke = broke;
+  // ---------- guardar e abrir
+  G.open = w => { const seed = w?.world?.seed ?? (R() * 1e6 | 0); W.load(w?.world || { seed }); S = w ? { ...fresh(seed), ...w } : fresh(seed); delete S.world; S.pieces.forEach(p => { delete p.bx; }); pigs.length = drops.length = fell.length = 0; for (const [x, z] of S.pigs) pigs.push(newPig(x, z, true)); for (const d of S.loose || []) drops.push({ ...d, vx: 0, vy: 0, vz: 0, a: 0, t: 1 }); if (!w) for (const [x, z] of [[7, -19], [9.5, -21], [-13, -15], [-15, -12.5]]) pigs.push(newPig(x, z)); Object.assign(me, { vx: 0, vy: 0, vz: 0, swing: 0, dead: 0, sleep: 0, shake: 0, hurt: 0, lift: 0 }); props.reset(); reindex(); terrain.reset(); G.inv = G.warp = 1; };
+  G.save = () => ({ ...S, x: +S.x.toFixed(2), y: +S.y.toFixed(2), z: +S.z.toFixed(2), pieces: S.pieces.map(p => ({ k: p.k, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), a: +p.a.toFixed(3), ...(p.w ? { w: 1 } : {}), ...(p.open ? { open: true } : {}) })), pigs: pigs.filter(p => p.home && !p.dead).map(p => [+p.x.toFixed(1), +p.z.toFixed(1)]), loose: drops.slice(-60).map(d => ({ id: d.id, n: d.n, ...(d.d !== undefined ? { d: d.d } : {}), x: +d.x.toFixed(1), y: +d.y.toFixed(1), z: +d.z.toFixed(1) })), world: W.dump() });
+  return G;
 }
-export function burst(r, t, P, n, f = 1) { const sn = smooth(.2, .75, biome(r.s)); for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, q = (2 + Math.random() * 6) * f, gr = i % 3 === 0; P.emit(r.pos.x + Math.cos(a) * .6, (r.gy ?? r.y) + .1, r.pos.z + Math.sin(a) * .6, Math.cos(a) * q + Math.sin(r.head) * r.v * .4, 1 + Math.random() * 3 * f, Math.sin(a) * q - Math.cos(r.head) * r.v * .4, .5 + Math.random() * .7, mix(.62, .9, sn), mix(.33, .94, sn), mix(.17, 1, sn), gr ? -.05 : .4 + Math.random() * .4, t); } }

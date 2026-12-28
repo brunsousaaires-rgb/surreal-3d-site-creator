@@ -3,68 +3,76 @@
 <head>
 <meta charset="utf-8">
 <title>Rasante</title>
-<meta name="claude:search" content="Rasante, jogo de corrida 3D no navegador com um jet-ski flutuante de propulsores. A pista sai da terra vermelha no fim de tarde e chega à nevasca. Tem corrida contra cinco rivais, passeio livre e uma demonstração que liga doze efeitos gráficos um a um. Funciona no toque do celular e no teclado. Racing game, hovercraft, jet ski, WebGL.">
+<meta name="claude:search" content="Rasante, jogo de sobrevivência em mundo aberto 3D no navegador, com visual realista e sem cubos. A pessoa anda em primeira pessoa, derruba árvores, quebra pedras, faz ferramentas, monta casa, caça porcos e cozinha, com dia, noite e neve ao longe. Funciona no toque do celular e no teclado. Survival crafting open world game, Minecraft-like, WebGL.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#2a120a">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;1,600;1,700;1,800&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="c" aria-label="Pista de corrida em 3D"></canvas>
+<div id="app">
+<canvas id="c" aria-label="Mundo aberto em 3D"></canvas>
 <div id="touch"></div>
 
 <div id="hud" hidden>
-  <div class="top">
-    <p id="pos"><b id="posN">6</b><span id="posT">º de 6</span></p>
-    <div id="route" aria-hidden="true"><i><u id="dot"></u></i></div>
-    <button id="bPause" class="sq" aria-label="Pausar"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <div id="vit">
+    <p id="hpB"><span>Vida</span><i><u id="hp"></u></i></p>
+    <p id="foodB"><span>Fome</span><i><u id="food"></u></i></p>
   </div>
-  <p id="clock">0:00,0</p>
-  <p id="speed"><b id="kmh">0</b><span>km/h</span></p>
-  <button id="bBrake" class="pad" aria-label="Freio"><span>Freio</span></button>
-  <button id="bTurbo" class="pad" aria-label="Turbo"><u id="ring"></u><span>Turbo</span></button>
+  <p id="step"></p>
+  <button id="bPause" class="sq" aria-label="Pausar"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <div id="aim"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><p id="aimN"></p><i id="aimB" hidden><u></u></i></div>
+  <div id="stick" aria-hidden="true"><i id="nub"></i></div>
+  <ul id="feed"></ul>
+  <button id="bUse" class="pad" hidden></button>
+  <button id="bJump" class="pad">Pular</button>
+  <button id="bHit" class="pad">Bater</button>
+  <p id="hold"></p>
+  <div id="low"><div id="bar" role="group" aria-label="Barra de itens"></div><button id="bBag" aria-label="Abrir a mochila"><svg viewBox="0 0 24 24"><path d="M6 10a6 6 0 0 1 12 0v10H6zM9.5 5V3h5v2M9 14h6v6"/></svg></button></div>
 </div>
+
+<section id="bag" hidden>
+  <div>
+    <header><h2>Mochila</h2><button id="bShut">Fechar</button></header>
+    <div id="grid" role="group" aria-label="Itens"></div>
+    <div class="tip"><p id="tip"></p><button id="bDrop">Jogar fora</button></div>
+  </div>
+  <div class="roll">
+    <h3>Fazer</h3>
+    <ul id="recs"></ul>
+  </div>
+</section>
 <p id="fps" hidden></p>
-<p id="big" aria-live="polite"></p>
-<div id="cap" hidden><b id="capN">1</b><p><strong id="capA"></strong><span id="capB"></span></p><button id="bCap">Parar</button></div>
+<p id="say" aria-live="polite"></p>
 
 <section id="menu" class="sheet">
   <div>
     <h1>Rasante</h1>
-    <div id="tracks" role="group" aria-label="Escolha a pista"></div>
-    <nav>
-      <button id="bRace" class="go" disabled>Preparando a pista…</button>
-      <button id="bFree" disabled>Passeio livre</button>
-      <button id="bDemo" disabled>Ver os 12 efeitos</button>
-    </nav>
-    <p id="help">Arraste o dedo na tela para virar. Segure Turbo para acelerar mais.</p>
-    <p id="best"></p>
+    <p id="lead">Um mundo aberto para explorar, construir e sobreviver.</p>
+    <nav><button id="bPlay" class="go" disabled>Criando o mundo…</button><button id="bNew" hidden>Começar outro mundo</button></nav>
+    <p id="help">O mundo fica guardado neste aparelho.</p>
   </div>
 </section>
 
 <section id="pause" class="sheet solid" hidden>
-  <div>
+  <div class="two">
+   <div class="roll">
     <h2>Pausa</h2>
-    <nav><button id="bBack" class="go">Continuar</button><button id="bAgain">Recomeçar</button><button id="bMenu">Sair para o menu</button></nav>
+    <nav><button id="bBack" class="go">Continuar</button><button id="bMenu">Sair para o menu</button></nav>
     <div class="set"><span id="qL">Qualidade</span><div role="group" aria-labelledby="qL" id="qual"></div></div>
+    <p class="note">Todas se ajustam sozinhas para buscar 60 FPS.</p>
     <div class="set"><span id="sL">Som</span><div role="group" aria-labelledby="sL"><button id="bSound" aria-pressed="true">Ligado</button></div></div>
     <div class="set"><span id="pL">Mostrar FPS</span><div role="group" aria-labelledby="pL"><button id="bFps" aria-pressed="false">Desligado</button></div></div>
     <div class="set" id="fullRow" hidden><span id="tL">Tela cheia</span><div role="group" aria-labelledby="tL"><button id="bFull">Entrar</button></div></div>
+   </div>
+   <div class="roll">
     <h3>Os 12 comandos do gráfico</h3>
     <ol id="fx"></ol>
-  </div>
-</section>
-
-<section id="end" class="sheet" hidden>
-  <div>
-    <h2 id="endT"></h2>
-    <p id="endS"></p>
-    <dl><div><dt>Tempo</dt><dd id="endTime"></dd></div><div><dt>Máxima</dt><dd id="endV"></dd></div><div><dt>Melhor tempo</dt><dd id="endB"></dd></div></dl>
-    <ol id="rank"></ol>
-    <nav><button id="bAgain2" class="go">Correr de novo</button><button id="bOn">Seguir em frente</button><button id="bMenu2">Menu</button></nav>
+   </div>
   </div>
 </section>
 <section id="err" class="sheet solid" hidden><div><h2>O jogo não abriu</h2><p id="errT"></p></div></section>
+</div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
