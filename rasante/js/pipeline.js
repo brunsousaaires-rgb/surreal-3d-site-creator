@@ -67,7 +67,7 @@ export function makePipeline(renderer, U, scene, shadowScene, opts) {
   function resize(w, h) {
     W = w; H = h; for (const r of [main, half, half2, ...bl]) if (r) { r.depthTexture?.dispose(); r.dispose(); }
     main = rt(w, h, { depthBuffer: true, depthTexture: new T.DepthTexture(w, h, T.UnsignedIntType), minFilter: T.LinearFilter });
-    const hi = opts.ao > 1, hd = hi ? 2 : 3; NB = hi ? 4 : 3; P.uBloom.value = hi ? .055 : .075; half = rt(w / hd, h / hd); half2 = rt(w / hd, h / hd); bl = []; let a = w / 4, b = h / 4; for (let i = 0; i < NB; i++) { bl.push(rt(a, b)); a /= 2; b /= 2; }
+    const hi = opts.ao > 1, hd = hi ? 2 : 3; NB = hi ? 4 : 3; P.uBloom.value = hi ? .095 : .125; half = rt(w / hd, h / hd); half2 = rt(w / hd, h / hd); bl = []; let a = w / 4, b = h / 4; for (let i = 0; i < NB; i++) { bl.push(rt(a, b)); a /= 2; b /= 2; }
     P.uPx.value.set(1 / w, 1 / h); P.uHalfPx.value.set(hd / w, hd / h);
     if (!reflRT || Math.abs(reflRT.width / reflRT.height - w / h) > .02 || reflRT.want !== opts.refl && opts.refl) { reflRT?.dispose(); const s = opts.refl || 200, k = Math.sqrt(w / h); reflRT = rt(s * k, s / k, { depthBuffer: true, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter }); reflRT.want = s; U.uRefl.value = reflRT.texture; }
   }
@@ -136,13 +136,14 @@ void main(){
   col+=texture2D(tBloom,vUv).rgb*uBloom*g;
   // sem o comando 12: imagem crua, sem curva
   vec3 raw=pow(clamp(col*.9,0.,1.),vec3(1./2.2));
-  vec3 f=col*mix(1.02,.62,uBio)*(1.+uNight*.45); float pk=max(f.r,max(f.g,f.b)); f*=(1.+pk*.045)/(1.+pk*.24); f=film(f*1.16); // ombro suave antes da curva: o claro guarda cor e detalhe
+  vec3 f=col*mix(1.02,.62,uBio)*(1.+uNight*.45); float pk=max(f.r,max(f.g,f.b)); f*=(1.+pk*.045)/(1.+pk*.24); f=film(f*mix(1.24,1.06,uBio)); // ombro suave antes da curva: o claro guarda cor e detalhe
   float lum=dot(f,vec3(.2126,.7152,.0722));
-  vec3 sh=mix(vec3(.93,.99,1.10),vec3(.86,.98,1.16),uBio), hi=mix(vec3(1.06,.995,.93),vec3(1.05,1.0,.95),uBio);
-  f*=mix(sh,hi,smoothstep(.02,.62,lum)); f=mix(vec3(dot(f,vec3(.2126,.7152,.0722))),f,mix(1.12,1.08,uBio));
-  f=pow(clamp(f,0.,1.),vec3(1./2.2)); f=mix(f,f*f*(3.-2.*f),.38);
-  f*=1.-dot(c0,c0)*.62; f+=(fract(sin(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.026;
-  vec3 o=mix(raw,f,g); o=mix(o,vec3(.55,.03,.0),uHurt*smoothstep(.12,.6,dot(c0,c0)*1.6)); if(abs(uCold)>.01){ float e=dot(c0,c0)*1.9; if(uCold>0.){ float ic=texture2D(uNoise,c0*vec2(1.7,1.)*1.6).b*.35+texture2D(uNoise,c0*3.1).a*.3; o=mix(o,vec3(.72,.84,.95),uCold*.75*smoothstep(.55,1.05,e+(1.-ic)*.42)); } else o=mix(o,o*vec3(1.12,.86,.62)+vec3(.05,.015,0.),-uCold*smoothstep(.05,.8,e)); } // geada na borda, ou calor o=mix(vec3(.02,.01,.01),o,uFade); o=mix(o,vec3(1.,.96,.9),uFlash);
+  vec3 sh=mix(vec3(.98,.99,1.03),vec3(.90,.98,1.12),uBio), hi=mix(vec3(1.05,.995,.94),vec3(1.04,1.0,.96),uBio);
+  f*=mix(sh,hi,smoothstep(.02,.62,lum)); { float l2=dot(f,vec3(.2126,.7152,.0722)), mx=max(f.r,max(f.g,f.b)), st=(mx-min(f.r,min(f.g,f.b)))/max(mx,1e-3); f=max(mix(vec3(l2),f,1.03+.26*(1.-st)*smoothstep(.0,.25,st)-.12*smoothstep(.72,1.,st)),0.); } // vivacidade: puxa mais a cor de quem tem pouca, sem estourar quem já tem
+  f=pow(clamp(f,0.,1.),vec3(1./2.2)); f=mix(f,f*f*(3.-2.*f),.46);
+  f*=1.-dot(c0,c0)*.48; f+=(fract(sin(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.026;
+  vec3 o=mix(raw,f,g); o=mix(o,vec3(.55,.03,.0),uHurt*smoothstep(.12,.6,dot(c0,c0)*1.6)); if(abs(uCold)>.01){ float e=dot(c0,c0)*1.9; if(uCold>0.){ float ic=texture2D(uNoise,c0*vec2(1.7,1.)*1.6).b*.35+texture2D(uNoise,c0*3.1).a*.3; o=mix(o,vec3(.72,.84,.95),uCold*.75*smoothstep(.55,1.05,e+(1.-ic)*.42)); } else o=mix(o,o*vec3(1.12,.86,.62)+vec3(.05,.015,0.),-uCold*smoothstep(.05,.8,e)); } // geada na borda, ou calor
+  o=mix(vec3(.02,.01,.01),o,uFade); o=mix(o,vec3(1.,.96,.9),uFlash);
   gl_FragColor=vec4(o,1.);
 }`, { ...P, uFx: U.uFx, uTime: U.uTime, uBio: U.uBio, uTod: U.uTod, uNoise: U.uNoise });
 

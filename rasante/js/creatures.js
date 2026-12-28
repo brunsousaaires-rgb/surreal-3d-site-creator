@@ -1,4 +1,4 @@
-import { clamp, smooth, heightAt, biome, around, mineAt } from './world.js';
+import { clamp, smooth, heightAt, biome, around, mineAt, reach } from './world.js';
 import { sitesNear, mobSpots, cave } from './places.js';
 
 // Bichos: os mansos pastam e fogem; os da noite caçam, mas têm medo do fogo e somem quando amanhece.
@@ -43,8 +43,8 @@ export function makeCreatures({ G, audio, parts, support, push, drop, hurt, puff
     const n = L.filter(p => KINDS[p.k].foe && !p.dead).length; for (const c of P) {
       if (n > 3 + P.length || c.dead) continue; const m = cave.floor(c.x, c.y, c.z) !== null ? mineAt(c.x, c.z) : null;
       if (m) { const s = mobSpots(m).filter(q => Math.hypot(q[0] - c.x, q[2] - c.z) > 11 && !fires(q[0], q[2], 4, q[1])); if (s.length && R() < .7) { const q = s[R() * s.length | 0], y = cave.floor(q[0], q[1] + .6, q[2]); if (y !== null && !L.some(p => Math.hypot(p.x - q[0], p.z - q[2]) < 5)) L.push(spawn(q[0], q[2], false, 'morto', y)); } return; }
-      if (night < .55) continue; const s = sitesNear(c.x, c.z).find(s => s.t !== 'mina' && Math.hypot(s.x - c.x, s.z - c.z) < 75);
-      if (s && R() < .75) { const q = mobSpots(s).filter(q => { const d = Math.hypot(q[0] - c.x, q[2] - c.z); return d > 13 && !fires(q[0], q[2], 9, q[1]); }); if (q.length) { const g = q[R() * q.length | 0]; L.push(spawn(g[0], g[2], false, 'morto', support(g[0], g[2], g[1] + .5)[0])); return; } }
+      if (night < .55) continue; const s = sitesNear(c.x, c.z).find(s => s.t !== 'mina' && (s.big ? reach(s, c.x, c.z) < s.r0 + 20 : Math.hypot(s.x - c.x, s.z - c.z) < 75));
+      if (s && R() < .75) { const q = mobSpots(s).filter(q => { const d = Math.hypot(q[0] - c.x, q[2] - c.z); return d > 13 && d < 70 && !fires(q[0], q[2], 9, q[1]); }); if (q.length) { const g = q[R() * q.length | 0]; L.push(spawn(g[0], g[2], false, 'morto', support(g[0], g[2], g[1] + .5)[0])); return; } }
       for (let i = 0; i < 10; i++) { const a = R() * 6.28, d = 30 + R() * 14, x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d, h = heightAt(x, z), b = biome(x, z); if (h < .4 || fires(x, z, 16, h)) continue; const k = b > .4 ? 'lobo' : R() < .45 ? 'onca' : 'lobo', q = k === 'lobo' ? 2 : 1; for (let j = 0; j < q; j++) L.push(spawn(x + j * 1.8, z, false, k)); return; }
     }
   }

@@ -8,30 +8,14 @@
 <meta name="theme-color" content="#2a120a">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;1,600;1,700;1,800&display=swap">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="hud.css">
 </head>
 <body>
 <div id="app">
 <canvas id="c" aria-label="Mundo aberto em 3D"></canvas>
 <div id="touch"></div>
 
-<div id="hud" hidden>
-  <div id="vit">
-    <p id="hpB"><span>Vida</span><i><u id="hp"></u></i></p>
-    <p id="foodB"><span>Fome</span><i><u id="food"></u></i></p>
-    <p id="tempB" hidden><span>Frio</span><i><u id="temp"></u></i></p>
-  </div>
-  <p id="step"></p>
-  <button id="bPause" class="sq" aria-label="Pausar"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
-  <div id="aim"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><p id="aimN"></p><i id="aimB" hidden><u></u></i></div>
-  <div id="stick" aria-hidden="true"><i id="nub"></i></div>
-  <div id="names" aria-hidden="true"></div>
-  <ul id="feed"></ul>
-  <button id="bUse" class="pad" hidden></button>
-  <button id="bJump" class="pad">Pular</button>
-  <button id="bHit" class="pad">Bater</button>
-  <p id="hold"></p>
-  <div id="low"><div id="bar" role="group" aria-label="Barra de itens"></div><button id="bBag" aria-label="Abrir a mochila"><svg viewBox="0 0 24 24"><path d="M6 10a6 6 0 0 1 12 0v10H6zM9.5 5V3h5v2M9 14h6v6"/></svg></button></div>
-</div>
+<div id="hud" hidden></div>
 
 <section id="bag" hidden>
   <div>
@@ -47,7 +31,6 @@
     <ul id="recs"></ul>
   </div>
 </section>
-<p id="fps" hidden></p>
 <p id="say" aria-live="polite"></p>
 
 <section id="menu" class="sheet">
@@ -63,7 +46,7 @@
   <div class="two">
    <div class="roll">
     <h2>Pausa</h2>
-    <nav><button id="bBack" class="go">Continuar</button><button id="bMenu">Sair para o menu</button></nav>
+    <nav><button id="bBack" class="go">Continuar</button><button id="bSet">Configurações</button><button id="bMenu">Sair para o menu</button></nav>
     <div class="set"><span id="qL">Qualidade</span><div role="group" aria-labelledby="qL" id="qual"></div></div>
     <p class="note">Todas se ajustam sozinhas para buscar 60 FPS.</p>
     <div class="set" id="openRow" hidden><span id="oL">Amigos podem entrar</span><div role="group" aria-labelledby="oL"><button id="bOpen" aria-pressed="true">Sim</button></div></div>

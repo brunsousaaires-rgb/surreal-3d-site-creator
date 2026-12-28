@@ -27,11 +27,11 @@ export const RECIPES = [
 ];
 export const PLACE = { bancada: 'Chegue perto de uma bancada', fogueira: 'Chegue perto de uma fogueira', forno: 'Chegue perto de um forno' };
 
-// primeiros passos: [texto, condição sobre o que a pessoa já fez]
+// primeiros passos: [texto, condição sobre o que a pessoa já fez, para onde a bússola aponta]
 export const STEPS = [
-  ['Chegue numa árvore e segure Bater', s => s.got.madeira], ['Abra a mochila e faça tábuas', s => s.made.tabua], ['Faça gravetos e uma bancada', s => s.made.graveto && s.made.bancada],
-  ['Escolha a bancada na barra e toque em Colocar', s => s.put.bancada], ['Perto da bancada, faça uma picareta', s => s.made.picareta1 || s.made.picareta2], ['Quebre pedras com a picareta', s => s.got.pedra >= 4],
-  ['Faça uma fogueira e coloque no chão', s => s.put.fogueira], ['Ache um porco e consiga carne', s => s.got.carne], ['Asse a carne perto da fogueira', s => s.made.assado], ['Faça um machado de pedra', s => s.made.machado2],
-  ['Monte uma casa: piso, paredes, porta e telhado', s => s.put.piso && s.put.parede && s.put.porta && s.put.telhado], ['Faça uma cama e durma', s => s.slept], ['Ande uns 500 m em qualquer direção e ache a neve', s => s.snow],
-  ['Ache a vila abandonada, uns 150 m da partida', s => s.got['@vila']], ['Faça uma vara e pesque num lago', s => s.fish], ['Faça uma enxada, are a terra e colha algo', s => s.crop], ['Faça um baú para guardar itens', s => s.put.bau], ['Entre numa mina e quebre um cristal', s => s.got.cristal && s.got['@mina']], ['Junte couro e faça um casaco para a neve', s => s.made.casaco], ['Explore o castelo em ruínas', s => s.got['@castelo']], ['Faça um jet-ski e saia por aí', s => s.rode],
+  ['Chegue numa árvore e segure Bater', s => s.got.madeira, 'arvore'], ['Abra a mochila e faça tábuas', s => s.made.tabua], ['Faça gravetos e uma bancada', s => s.made.graveto && s.made.bancada],
+  ['Escolha a bancada na barra e toque em Colocar', s => s.put.bancada], ['Perto da bancada, faça uma picareta', s => s.made.picareta1 || s.made.picareta2], ['Quebre pedras com a picareta', s => s.got.pedra >= 4, 'pedra'],
+  ['Faça uma fogueira e coloque no chão', s => s.put.fogueira], ['Ache um porco e consiga carne', s => s.got.carne, 'porco'], ['Asse a carne perto da fogueira', s => s.made.assado], ['Faça um machado de pedra', s => s.made.machado2],
+  ['Monte uma casa: piso, paredes, porta e telhado', s => s.put.piso && s.put.parede && s.put.porta && s.put.telhado], ['Faça uma cama e durma', s => s.slept], ['Ande uns 500 m em qualquer direção e ache a neve', s => s.snow, 'neve'],
+  ['Ache a vila abandonada, uns 150 m da partida', s => s.got['@vila'], 'vila'], ['Faça uma vara e pesque num lago', s => s.fish], ['Faça uma enxada, are a terra e colha algo', s => s.crop], ['Faça um baú para guardar itens', s => s.put.bau], ['Entre numa mina e quebre um cristal', s => s.got.cristal && s.got['@mina'], 'mina'], ['Junte couro e faça um casaco para a neve', s => s.made.casaco], ['Explore o castelo gigante', s => s.got['@castelo'], 'castelo'], ['Faça um jet-ski e saia por aí', s => s.rode],
 ];

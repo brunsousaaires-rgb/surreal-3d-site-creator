@@ -39,17 +39,17 @@ function pineFar() {
     for (let j = 0; j < n; j++) { const a = j / n * 6.283 + t, k = (j % 2 ? .7 : 1) * (.88 + .24 * hash(j, t)), q = g.v([Math.cos(a) * r * k, y + (j % 2 ? .35 : -.12), Math.sin(a) * r * k], norm([Math.cos(a), .75, Math.sin(a)]), j % 2 ? [.026, .058, .034] : [.06, .115, .06], SOLID, [.9, j % 2 ? .4 : .95, .5]); if (pr !== null) g.tri(top, q, pr); else f0 = q; pr = q; } g.tri(top, f0, pr); }
   return g.done();
 }
-const LEAF = [[.300, .215, .050], [.175, .185, .045]], BARK = [.150, .092, .060];
+const LEAF = [[.300, .215, .050], [.175, .185, .045]], BARK = [.150, .092, .060], BARK2 = [.165, .118, .082];
 // copa: tufos de folhas em cartões curvos em volta de cada ponta de galho, com miolo escuro que dá volume
-function tree(nq, size, fine) {
-  const g = new Geo(); wood(g, [[.02, -.7, -.02, .33], [.0, .02, .0, .285], [.12, 1.0, .07, .225], [.05, 1.75, .15, .2], [-.15, 2.55, .2, .175]], BARK, fine ? 22 : 8, fine ? 18 : 8, { flare: 1.15, bump: fine ? .13 : .08 });
+function tree(nq, size, fine, tall = 0) {
+  const BARK = tall ? BARK2 : [.150, .092, .060], g = new Geo(); wood(g, [[.02, -.7, -.02, .33], [.0, .02, .0, .285], [.12, 1.0, .07, .225], [.05, 1.75, .15, .2], [-.15, 2.55, .2, .175]], BARK, fine ? 22 : 8, fine ? 18 : 8, { flare: 1.15, bump: fine ? .13 : .08 });
   const top = [-.14, 2.42, .2], puffs = [];
   for (let b = 0; b < 6; b++) {
     const a = b / 6 * 6.283 + hash(b, 3), r = 1.5 + hash(b, 4) * 1.5, e = [top[0] + Math.cos(a) * r, 4.15 + hash(b, 5) * 1.1, top[2] + Math.sin(a) * r], mid = [mix(top[0], e[0], .5) + Math.sin(a) * .18, mix(top[1], e[1], .38), mix(top[2], e[2], .5) - Math.cos(a) * .18];
     wood(g, [[...top, .14], [...mid, .088], [...e, .03]], BARK, fine ? 9 : 3, fine ? 9 : 5, { bump: fine ? .12 : 0, seed: b, ao0: .6 }); puffs.push([...e, 1]);
     if (fine) for (let k = 0; k < 2; k++) { const q = a + (k ? .75 : -.8), o = [mid[0] + Math.cos(q) * .85, mid[1] + .95 + k * .25, mid[2] + Math.sin(q) * .85]; wood(g, [[...mid, .05], [mix(mid[0], o[0], .55), mid[1] + .35, mix(mid[2], o[2], .55), .034], [...o, .012]], BARK, 4, 6, { bump: 0, seed: k, ao0: .5 }); }
   }
-  puffs.push([-.1, 5.35, .1, 1.05]);
+  puffs.push([-.1, 5.35, .1, 1.05]); if (tall) for (const [x, y, z, r] of [[.75, 5.9, .55, .95], [-.95, 5.85, -.2, .95], [.15, 5.95, -.95, .9], [-.1, 6.85, .1, .95]]) puffs.push([x, y, z, r]);
   puffs.forEach((e, k) => {
     if (fine) { const B = boulder(.60, .34, .60, 2, k + 1, .25, 3); g.mesh(B, (i, x, y, z, nx, ny) => [[.16, .14, .036], SOLID, [.9, clamp(.6 + ny * .25, .4, .9), .47]], [e[0], e[1] - .05, e[2]]); }
     for (let i = 0; i < nq; i++) {
@@ -62,12 +62,26 @@ function tree(nq, size, fine) {
   });
   return g.done();
 }
-function treeFar(det) { const g = new Geo(); wood(g, [[0, -.6, 0, .34], [.08, 1.2, .05, .22], [-.1, 3.8, .1, .13]], BARK, det, 5, { bump: 0 }); const B = boulder(2.75, 1.2, 2.75, det, 6, .34, 2); g.mesh(B, (i, x, y, z, nx, ny) => { const q = .5 + .5 * noise3(x * 1.7, y * 2, z * 1.7); return [[.27 * q + .05, .22 * q + .04, .055 * q + .01], SOLID, [.85, clamp(.62 + ny * .4, .25, 1), .5]]; }, [0, 4.85, 0]); return g.done(); }
+function treeFar(det) { const g = new Geo(); wood(g, [[0, -.6, 0, .34], [.08, 1.2, .05, .22], [-.1, 3.8, .1, .13]], BARK, det, 5, { bump: 0 }); for (const [X, Y, Z, r, h] of [[1.25, 4.6, .5, 1.6, .85], [-1.15, 4.75, .75, 1.55, .9], [-.1, 4.65, -1.35, 1.55, .85], [0, 5.35, 0, 1.45, .8]]) { const B = boulder(r, h, r, det, X * 5 + 11, .34, 2); g.mesh(B, (i, x, y, z, nx, ny) => { const q = .45 + .55 * noise3(x * 1.7, y * 2, z * 1.7); return [[.27 * q + .05, .22 * q + .04, .055 * q + .01], SOLID, [.85, clamp(.55 + ny * .42, .2, 1), .5]]; }, [X, Y, Z]); } return g.done(); } // quatro tufos, não um chapéu
 function cactus(n, seg, spokes, round = true) {
   const g = new Geo(), arm = (pts, sd) => { const path = spline(pts), N = Math.max(2, Math.round(n * (pts.length > 4 ? 1.3 : 1))), rb = a => .5 + .5 * Math.cos(a * spokes), G = sweep(path, (t, a) => { const q = clamp(t, 0, 1) * (pts.length - 1), k = Math.min(pts.length - 2, q | 0), r = mix(pts[k][3], pts[k + 1][3], q - k); return r * (.84 + .24 * Math.pow(rb(a), .7)) * (1 + .03 * Math.sin(t * 40 + sd)); }, N, seg, { round, flip: [1, 0, 0] }), uv = G.attributes.uv;
     g.mesh(G, i => { const k = Math.pow(rb(uv.getX(i) * 6.2832), .8); return [[mix(.050, .125, k), mix(.092, .185, k), mix(.044, .080, k)], [-.6, uv.getY(i)], [.6, mix(.42, 1, k), .25]]; }); };
   arm([[0, -.5, 0, .24], [0, .6, 0, .27], [.02, 2.2, 0, .27], [.04, 3.8, 0, .25], [.04, 4.55, 0, .2]], 0);
   for (const [a, y, h] of [[.4, 1.5, 1.9], [2.6, 2.1, 1.7], [4.3, 1.2, 1.5]]) { const c = Math.cos(a), s = Math.sin(a); arm([[c * .1, y, s * .1, .13], [c * .46, y + .06, s * .46, .15], [c * .7, y + .42, s * .7, .165], [c * .74, y + h * .7, s * .74, .165], [c * .74, y + h, s * .74, .13]], a); }
+  return g.done();
+}
+// palmeira da beira d'água: tronco fino e anelado, folhas compridas que arqueiam com o próprio peso
+function palm(nf, parts, fine) {
+  const g = new Geo(), H = 7.1; wood(g, [[0, -.6, 0, .27], [0, .1, 0, .22], [.1, 1.8, .03, .165], [.3, 4.3, .06, .14], [.42, H, .05, .125]], [.200, .150, .105], fine ? 20 : 5, fine ? 12 : 6, { flare: .5, bump: fine ? .09 : .02 });
+  if (fine) { const B = boulder(.24, .3, .24, 2, 3, .2, 3); g.mesh(B, (i, x, y) => [[.16, .13, .05], SOLID, [.9, clamp(.6 + y, .3, 1), .2]], [.42, H + .05, .05]); for (let i = 0; i < 7; i++) { const a = i * .9, C = boulder(.085, .1, .085, 1, i + 2, .05, 1); g.mesh(C, () => [[.30, .13, .045], SOLID, [.5, .7, .1]], [.42 + Math.cos(a) * .24, H - .2 - (i % 3) * .11, .05 + Math.sin(a) * .24]); } }
+  for (let i = 0; i < nf; i++) {
+    const a = i * 2.39996, lift = mix(1.15, -.35, i / nf), L = 2.9 + hash(i, 61) * .8, c = Math.cos(a), s = Math.sin(a), px = -s, pz = c, W = fine ? .62 : .74; let old = null, r = 0, y = H + .12, e = lift;
+    for (let k = 0; k <= parts; k++) {
+      const t = k / parts, w = W * (.35 + .65 * Math.sin(Math.min(1, t * 1.05 + .16) * 2.9)), ao = mix(.45, 1, t), col = [0, 1, 2].map(j => mix([.060, .105, .022][j], [.155, .215, .050][j], t)), n = norm([-Math.sin(e) * c * .6, Math.cos(e) + .3, -Math.sin(e) * s * .6]), x0 = .42 + c * r, z0 = .05 + s * r, m = [.6, ao, .75];
+      const now = [g.v([x0 + px * w, y - w * .34, z0 + pz * w], norm([n[0] + px * .7, n[1], n[2] + pz * .7]), col, [.004, mix(.02, .985, t)], m), g.v([x0, y, z0], n, col, [1 / 6, mix(.02, .985, t)], m), g.v([x0 - px * w, y - w * .34, z0 - pz * w], norm([n[0] - px * .7, n[1], n[2] - pz * .7]), col, [.329, mix(.02, .985, t)], m)];
+      if (old) for (let j = 0; j < 2; j++) { g.tri(old[j], now[j], old[j + 1]); g.tri(old[j + 1], now[j], now[j + 1]); } old = now; r += Math.cos(e) * L / parts; y += Math.sin(e) * L / parts; e -= (1.75 / parts) * (.6 + t);
+    }
+  }
   return g.done();
 }
 function rock(det, cuts) { const g = new Geo(), B = boulder(1.02, .86, .92, det, 5, .11, cuts), ao = B.attributes.ao; g.mesh(B, (i, x, y) => [[1, 1, 1], SOLID, [.86, clamp(ao.getX(i) * (.55 + clamp(y + .55, 0, 1) * .5), .2, 1), 0]], [0, .28, 0]); return g.done(); }
@@ -86,7 +100,18 @@ function blades(n, q, { r = .2, h0 = .26, h1 = .46, w0 = .010, w1 = .009, lean =
   const g = new T.InstancedBufferGeometry(); g.setIndex(idx); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('aH', new T.Float32BufferAttribute(h, 4)); return g;
 }
 export const buildGrass = () => ({ perto: blades(17, 4), longe: blades(9, 2, { w0: .014, w1: .010 }), mato: blades(13, 4, { r: .1, h0: .16, h1: .26, w0: .022, w1: .016, lean: .5, leaf: 1 }, 50) });
-export const buildFlora = () => ({ pine: pine(14, 7, true), pineM: pine(10, 6, false), pineF: pineFar(), tree: tree(21, .62, true), treeM: tree(7, 1.05, false), treeF: treeFar(2), treeX: treeFar(1), cactus: cactus(16, 36, 12), cactusF: cactus(2, 6, 3, 1), rock: rock(8, 11), rockF: rock(2, 9), rockX: rock(1, 5), stump: stump() });
+// árvore de mata: tronco grosso e comprido, copa alta em três andares
+const lofty = g => { const P = g.attributes.position; for (let i = 0; i < P.count; i++) { const y = P.getY(i), t = clamp((y - .9) / 1.7, 0, 1), k = t * t * (3 - 2 * t), c = clamp((y - 2.4) / 1.2, 0, 1), s = mix(1.42, .8, c); P.setY(i, y + 2.9 * k + (y > 4 ? (y - 4) * .5 : 0)); P.setX(i, P.getX(i) * s); P.setZ(i, P.getZ(i) * s); } return g; };
+// a mesma árvore ao longe: cinco massas de folha, de contorno quebrado
+function mataFar(det) { const g = new Geo(); wood(g, [[0, -.6, 0, .46], [.08, 1.6, .05, .33], [-.1, 6.2, .1, .15]], BARK2, 3, 5, { bump: 0 }); for (const [x, y, z, r, h] of [[0, 6.6, 0, 1.75, 1.35], [1.05, 5.6, .5, 1.35, .95], [-1.1, 5.7, .2, 1.3, .95], [.1, 5.4, -1.15, 1.25, .9], [-.1, 7.7, .2, 1.1, .95]]) { const B = boulder(r, h, r, det, x * 7 + 9, .34, 2); g.mesh(B, (i, px, py, pz, nx, ny) => { const q = .45 + .55 * noise3(px * 1.7, py * 2, pz * 1.7); return [[.26 * q + .04, .215 * q + .035, .05 * q + .01], SOLID, [.85, clamp(.58 + ny * .34 + (py - 6.4) * .1, .22, 1), .5]]; }, [x, y, z]); } return g.done(); }
+// moita: galhos finos saindo do chão e tufos de folha
+function bush(nq, size, fine) {
+  const g = new Geo(); if (fine) for (let i = 0; i < 6; i++) { const a = i * 1.05, c = Math.cos(a), s = Math.sin(a); wood(g, [[c * .04, -.1, s * .04, .02], [c * .22, .3, s * .22, .014], [c * .42, .62, s * .42, .006]], BARK2, 4, 5, { bump: 0, seed: i }); }
+  for (const [x, y, z, r] of [[0, .62, 0, .5], [.42, .4, .1, .38], [-.36, .42, .24, .4], [-.05, .38, -.42, .38]]) for (let i = 0; i < nq; i++) { const u = 1 - 1.75 * (i + .5) / nq, a = i * 2.39996 + x * 9, q = Math.sqrt(1 - u * u), n = norm([q * Math.cos(a), u + .35, q * Math.sin(a)]), c = [x + q * Math.cos(a) * r, y + u * r * .8, z + q * Math.sin(a) * r], X = norm([-n[2], 0, n[0]]), Y = norm([n[1] * X[2] - n[2] * X[1], n[2] * X[0] - n[0] * X[2], n[0] * X[1] - n[1] * X[0]]), sz = size * (.8 + .4 * hash(i, 71)), t0 = i & 1 ? 1 / 3 : 2 / 3, col = [[.105, .150, .075], [.080, .125, .072]][i % 2], id = [];
+    for (const [p, w] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) id.push(g.v([0, 1, 2].map(j => c[j] + (X[j] * p + Y[j] * w) * sz), norm([0, 1, 2].map(j => n[j] + X[j] * p * .4 + Y[j] * w * .3)), col, [t0 + .004 + (p * .5 + .5) * .3253, w > 0 ? .996 : .004], [.62, clamp(.45 + u * .5 + y * .3, .25, 1), .9])); g.tri(id[0], id[1], id[2]); g.tri(id[0], id[2], id[3]); }
+  return g.done();
+}
+export const buildFlora = () => ({ mata: lofty(tree(15, .72, true, 1)), mataM: lofty(tree(5, 1.2, false, 1)), mataF: mataFar(1), moita: bush(26, .165, true), moitaF: bush(6, .34, false), pine: pine(14, 7, true), pineM: pine(10, 6, false), pineF: pineFar(), tree: tree(21, .62, true), treeM: tree(7, 1.05, false), treeF: treeFar(1), treeX: treeFar(1), palm: palm(17, 7, true), palmM: palm(13, 4, false), palmF: palm(9, 3, false), cactus: cactus(16, 36, 12), cactusF: cactus(2, 6, 3, 1), rock: rock(8, 11), rockF: rock(2, 9), rockX: rock(1, 5), stump: stump() });
 
 // Folhagem desenhada uma vez em canvas e guardada como dado: R = tom da folha, G e B = inclinação dela, A = recorte
 export function foliageAtlas() {

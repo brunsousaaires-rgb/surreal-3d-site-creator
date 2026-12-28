@@ -17,7 +17,7 @@ void main(){
   mouth();
   #endif
   vec3 V=cameraPosition-vP; float dist=length(V); V/=dist; vec2 w=vP.xz;
-  float bio=bioAt(w);
+  float bio=bioAt(w), sec=aridAt(w);
   vec4 n0=texture(uNoise,w*.0117), n1=texture(uNoise,w*.053+.31), n2=texture(uNoise,w*.29);
   vec3 N0=normalize(vN); float slope=1.-N0.y;
   float shore=1.-smoothstep(.1,1.1,vP.y+(n1.r-.5)*.5), dug=smoothstep(.06,.4,abs(vD)+(n1.a-.5)*.12);
@@ -33,20 +33,29 @@ void main(){
   }
   vec4 gt=texture(uGrav,g0*.74), gf=texture(uGrav,g0*.17+.37); float hD=gt.a, hG=gt.b;
   float gk=smoothstep(.0,.3,gm*1.0-(1.-hG)*.92); // o cascalho aflora primeiro nas pedras mais altas
+  float lit0=0., lv2=0.; vec2 lvN=vec2(0.);
   vec3 e1=vec3(.31,.135,.068), e2=vec3(.43,.235,.125), e3=vec3(.175,.075,.042);
   vec3 earth=mix(e3,e1,smoothstep(.1,.6,n0.r)); earth=mix(earth,e2,smoothstep(.45,.95,n1.r)*.75);
   earth*=(.62+.42*n2.a)*mix(.55,1.18,smoothstep(.18,.78,hD));
   float dust=smoothstep(.52,.78,n0.a*.5+n1.r*.55)*(1.-gm)*(1.-dug); earth=mix(earth,vec3(.47,.305,.185)*(.86+.2*n2.r),dust*.6*smoothstep(.75,.3,hD));
+  if(sec>.01){ // sertão: areia clara, ondas de vento e barro rachado nas baixadas
+    float rp=sin(w.x*3.1+w.y*1.3+n1.r*9.)*.5+.5, ck=1.-smoothstep(.0,.16,texture(uNoise,w*.19).b); vec3 sd=mix(vec3(.60,.405,.225),vec3(.70,.52,.32),n1.r)*(.80+.22*n2.a)*(.93+.10*rp); sd=mix(sd,sd*vec3(.42,.36,.32),ck*smoothstep(.5,.72,n0.a)*(1.-slope*2.)); earth=mix(earth,sd,sec*.88*(1.-dug)); }
   float strat=smoothstep(.26,.5,slope);
   if(strat>.01){ float band=texture(uNoise,vec2(.07,vP.y*.034+n0.r*.05)).r;
     earth=mix(earth,mix(vec3(.25,.085,.045),vec3(.56,.32,.19),band)*(.65+.5*n1.a),strat); }
   vec3 tone=mix(vec3(.27,.215,.175),mix(vec3(.40,.27,.18),vec3(.20,.195,.20),step(.5,gf.a)),smoothstep(.3,.7,texture(uNoise,floor(g0*9.)*.137).r));
   earth=mix(earth,tone*mix(earth*2.6,vec3(1.),.55)*(.35+.85*hG),gk*(1.-strat*.6));
   // capim baixo e musgo: verde e fofo perto da água e na sombra, palha no seco
-  float gr=smoothstep(.40,.62,n0.r*.55+n1.r*.5)*(1.-strat)*(1.-dug)*(1.-gk*.8)*smoothstep(.5,1.4,vP.y);
-  float hum=smoothstep(4.2,.9,vP.y+(n1.r-.5)*4.); vec3 gc=mix(vec3(.30,.215,.10),vec3(.135,.155,.050),hum)*(.42+.8*n2.r)*mix(.6,1.15,hD);
-  earth=mix(earth,gc,gr*.68);
-  float mo=smoothstep(.60,.82,hum*.55+n1.a*.42+n2.r*.12)*(1.-dug)*(1.-strat)*smoothstep(.35,.9,vP.y); earth=mix(earth,vec3(.085,.115,.028)*(.55+.9*hD),mo*.75);
+  float gr=(1.-sec*.95)*smoothstep(.33,.56,n0.r*.55+n1.r*.5)*(1.-strat)*(1.-dug)*(1.-gk*.8)*smoothstep(.5,1.4,vP.y);
+  float hum=smoothstep(4.2,.9,vP.y+(n1.r-.5)*4.); vec3 gc=mix(vec3(.235,.225,.070),vec3(.105,.175,.040),max(hum,n0.a*.7))*(.42+.8*n2.r)*mix(.6,1.15,hD);
+  earth=mix(earth,gc,gr*.78);
+  if(bio<.5&&sec<.9&&uReflect<.5){ // folhas caídas: cada uma com giro, tom e nervura; debaixo das árvores o chão some
+    vec2 aw=(w-uAoWin.xy)/uAoWin.zw+.5; float shd=textureLod(uAoMap,aw,0.).r*step(max(abs(aw.x-.5),abs(aw.y-.5)),.49), dens=(.10+.95*smoothstep(.02,.5,shd))*(1.-sec)*(1.-strat)*(1.-dug)*smoothstep(.45,.9,vP.y)*(1.-bio*2.);
+    vec3 lt=mix(vec3(.30,.135,.040),vec3(.42,.235,.065),n1.r)*(.5+.75*n2.r); earth=mix(earth,lt,dens*.5*smoothstep(.25,.6,n2.a+n1.r*.4)); lit0=dens;
+    if(dist<17.) for(int k=0;k<2;k++){ vec2 g=w*(k==0?7.5:11.)+float(k)*3.7, i=floor(g); float r=fract(sin(dot(i,vec2(127.1,311.7)))*43758.5453), r2=fract(r*57.3); if(r2>dens*.95) continue; float an=r*6.283; vec2 u=mat2(cos(an),-sin(an),sin(an),cos(an))*(fract(g)-.5-(vec2(r2,fract(r*91.7))-.5)*.3); float e=length(vec2(u.x*1.05,u.y*(1.7+.8*u.x)))-.30; float m=smoothstep(.03,-.03,e)*smoothstep(17.,9.,dist);
+      vec3 lc=r<.3?vec3(.52,.27,.055):r<.6?vec3(.45,.14,.035):r<.85?vec3(.34,.20,.07):vec3(.40,.34,.07); lc*=.65+.5*fract(r*13.)-.35*smoothstep(.03,.0,abs(u.y))+.25*(u.x+.3); earth=mix(earth,lc,m); hD=mix(hD,.85,m); lv2=max(lv2,m); lvN=mix(lvN,vec2(cos(an),sin(an))*(u.y>0.?.5:-.5),m); }
+  }
+  float mo=smoothstep(.60,.82,hum*.55+n1.a*.42+n2.r*.12)*(1.-dug)*(1.-strat)*(1.-sec)*smoothstep(.35,.9,vP.y); earth=mix(earth,vec3(.085,.115,.028)*(.55+.9*hD),mo*.75);
   earth=mix(earth,vec3(.135,.062,.036)*(.5+.9*hD),dug*.85);
   float wet=shore*(1.-sn); earth*=1.-.6*max(wet,hum*.35*(1.-gr));
   float ro=mix(mix(.95,.70,gk),.2,smoothstep(.45,1.,wet)); ro=mix(ro,.6,hum*.4*(1.-gr));
@@ -54,7 +63,7 @@ void main(){
   // chuva: a terra escurece e a água para nas partes baixas
   float pud=0.; if(uWet>.01){ float dr=uWet*(1.-sn); pud=dr*smoothstep(.50,.40,n0.r*.45+n1.r*.35+hD*.22)*smoothstep(.09,.03,slope)*(1.-gr*.6); earth*=1.-.42*dr; ro=mix(ro,.5,dr*.6); earth=mix(earth,earth*.45,pud); ro=mix(ro,.05,pud); }
   // NEVE
-  vec3 snow=vec3(.83,.875,.94)*(.93+.1*n1.r);
+  float dune=texture(uNoise,vec2(w.x*.021+n0.r*.2,w.y*.0055)).r; vec3 snow=mix(vec3(.55,.64,.80),vec3(.80,.84,.90),smoothstep(.25,.68,dune*.6+n1.r*.45))*(.93+.1*n2.r); // o vento deixa a neve em faixas: crista clara, vale azulado
   vec3 alb=mix(earth,snow,sn); ro=mix(ro,.68,sn);
 
   // 2. relevo: mapa de normais
@@ -62,7 +71,7 @@ void main(){
   if(uReflect<.5){
     vec4 a=texture(uNorm,w*.043)*2.-1., b=dist<110.?texture(uNorm,g0*.21+.4)*2.-1.:vec4(0.);
     vec2 nn=mix(mix(a.xy*.34+b.xy*.62,a.xy*.25+(gt.xy*2.-1.)*1.15,gk)*(1.-.6*wet)*(1.-.35*mo),a.zw*.62+b.zw*.34,sn)*(.35+.65*near)*uFx[1];
-    N=normalize(N0+vec3(-nn.x,0.,-nn.y)*(1.-pud*.93)); N=normalize(mix(N,vec3(0.,1.,0.),pud*.8));
+    nn=mix(nn,lvN,lv2*.8*uFx[1]*(1.-sn)); N=normalize(N0+vec3(-nn.x,0.,-nn.y)*(1.-pud*.93)); N=normalize(mix(N,vec3(0.,1.,0.),pud*.8));
   }
   // 1. sem ruído, tudo é papel branco
   alb=mix(vec3(.80,.80,.79),alb,uFx[0]); ro=mix(.9,ro,uFx[0]);

@@ -27,6 +27,9 @@ const PUT = {
   bau: S => { chestBody(S); lid.call(null, { add: (g, o) => S.add(g, { ...o, m: M(0, .485, -.26).multiply(o.m || M()) }) }); },
   canteiro: S => { S.add(skin((x, y, z) => smax(smax(Math.abs(x) - .7, Math.abs(z) - .7, .12), y - .06 - .055 * Math.cos(x * 13.4) - (noise3(x * 7, 1, z * 7) - .5) * .05, .04), [-.8, -.12, -.8], [.8, .2, .8], .052, { reach: .12 }), { color: 0x4a2616, ro: 1, kind: 4 }); },
   jetski,
+  // lasca de madeira: cunha clara com um lado de casca; caco: pedra quebrada de quinas vivas
+  lasca: S => { S.add(boulder(.055, .012, .024, 1, 3, .25, 4), { paint: (x, y) => ({ color: y > .005 ? 0x4a3322 : 0xe0b57c, kind: 1, ro: .85 }) }); },
+  caco: S => { S.add(boulder(.032, .022, .026, 1, 7, .2, 6), { color: 0x7d776f, kind: 1, ro: .85 }); },
 };
 // planta crescendo e planta pronta para colher
 const PLANT = {

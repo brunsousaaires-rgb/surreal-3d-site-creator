@@ -2,20 +2,20 @@ import * as T from '../vendor/three.module.min.js';
 import { M, Sculpt, sweep, spline, limb, boulder, noise3, mix, sstep, rng, rbox } from './sculpt.js';
 import { TRACK, ROOMS } from './cave.js';
 
-// Vila, castelo e boca da mina: cada um é uma malha só, com a lista de volumes sólidos ao lado.
+// Vila e boca da mina (o castelo está em castle.js): cada uma é uma malha só, com a lista de volumes sólidos ao lado.
 // Coordenadas do lugar: y = 0 no chão, frente para -z. box = [x0, y0, z0, x1, y1, z1]; ring = [x, z, raio, y0, y1]
 const HALF = Math.PI / 2, WOOD = 0x6f4d30;
-class Place {
+export class Place {
   constructor(seed) { this.S = new Sculpt(); this.box = []; this.ring = []; this.roof = []; this.put = []; this.mobs = []; this.R = rng(seed); this.q = 0; this.ox = this.oz = 0; }
   at(x, z, q, f) { const o = [this.ox, this.oz, this.q]; [this.ox, this.oz, this.q] = [x, z, q]; f(); [this.ox, this.oz, this.q] = o; }
   xz(x, z) { const q = this.q; const [a, b] = q === 0 ? [x, z] : q === 1 ? [z, -x] : q === 2 ? [-x, -z] : [-z, x]; return [a + this.ox, b + this.oz]; }
   m(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, s = 1) { return new T.Matrix4().makeRotationY(this.q * HALF).setPosition(this.ox, 0, this.oz).multiply(M(x, y, z, rx, ry, rz, s)); }
   solid(x0, y0, z0, x1, y1, z1) { const [a, b] = this.xz(x0, z0), [c, d] = this.xz(x1, z1); this.box.push([Math.min(a, c), y0, Math.min(b, d), Math.max(a, c), y1, Math.max(b, d)]); }
   // bloco de alvenaria: faces divididas e levemente tortas, que o tempo já gastou
-  block(x0, y0, z0, x1, y1, z1, { kind = 13, color = 0x8a8177, amp = .07, hit = true, g = 1, ro = .92, base = 0 } = {}) {
+  block(x0, y0, z0, x1, y1, z1, { kind = 13, color = 0x8a8177, amp = .07, hit = true, g = 1, ro = .92, base = 0, u = 1 } = {}) {
     const w = x1 - x0, h = y1 - y0, d = z1 - z0; if (w < .02 || h < .02 || d < .02) return; const n = v => Math.max(1, Math.round(v / g)), b = new T.BoxGeometry(w, h, d, n(w), n(h), n(d)); b.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
     const P = b.attributes.position, N = b.attributes.normal, uv = []; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); uv.push([Math.abs(N.getX(i)) > .5 ? z : x, Math.abs(N.getY(i)) > .5 ? z : y]); const k = amp * 2 * sstep(-.1, .8, y - base); P.setXYZ(i, x + (noise3(x * .9 + 3, y * .9, z * .9 + this.ox) - .5) * k, y + (noise3(x * .8, y * .8 + 7, z * .8 + this.oz) - .5) * k * (y > y0 + .01 ? 1 : 0), z + (noise3(x * .9, y * .9 + 5, z * .9 + 9) - .5) * k); }
-    this.S.add(b, { color, kind, ro, m: this.m(), paint: (x, y, z, nx, ny, nz, i) => ({ me: uv[i][1], em: uv[i][0], ao: mix(.5, 1, sstep(-.1, .9, y - base)) }) }); if (hit) this.solid(x0, y0, z0, x1, y1, z1);
+    this.S.add(b, { color, kind, ro, m: this.m(), paint: (x, y, z, nx, ny, nz, i) => ({ ...(kind > 12 ? { me: uv[i][1] * u, em: uv[i][0] * u } : {}), ao: mix(.5, 1, sstep(-.1, .9, y - base)) }) }); if (hit) this.solid(x0, y0, z0, x1, y1, z1);
   }
   // parede com vãos: axis 'x' corre em x na posição z = at; vão = [de, até, baixo, alto]
   wall(axis, at, a, b, y0, y1, t, holes = [], o = {}) {
@@ -40,7 +40,7 @@ class Place {
 }
 const PLASTER = { kind: 14, color: 0xcdbb9c, amp: .05 };
 
-function house(p, x, z, q, { w = 6, d = 5, h = 2.75, broken = 0, door = -.8, rich = 0, bed = true, low = 1 } = {}) {
+export function house(p, x, z, q, { w = 6, d = 5, h = 2.75, broken = 0, door = -.8, rich = 0, bed = true, low = 1 } = {}) {
   p.at(x, z, q, () => {
     const X = w / 2, Z = d / 2, t = .34, rise = d * .3, tall = h * low, o = PLASTER;
     p.block(-X - .1, -.5, -Z - .1, X + .1, .12, Z + .1, { kind: 13, color: 0x8d8374, amp: .03, g: 1.5 }); // alicerce
@@ -84,43 +84,6 @@ export function buildVillage() {
   p.mobs = [[0, -6], [-5, 9], [7, 9], [-7, -14], [6, -15], [1, 5]]; return done(p);
 }
 
-const STONE = 0x8c857b;
-export function buildCastle() {
-  const p = new Place(41), R = p.R, W = 17, H = 5.2, t = 1.4, st = { color: STONE, amp: .09, g: 1.25 };
-  const crown = (axis, at, a, b, y, out) => { const n = Math.round((b - a) / 1.7); for (let i = 0; i < n; i++) { if (R() < .16) continue; const c = a + (i + .5) * (b - a) / n, h = .5 + R() * .45 * (R() < .3 ? .3 : 1), k = at + out * .48; axis === 'x' ? p.block(c - .48, y - .02, k - .2, c + .48, y + h, k + .2, { ...st, amp: .06, g: .6 }) : p.block(k - .2, y - .02, c - .48, k + .2, y + h, c + .48, { ...st, amp: .06, g: .6 }); } };
-  p.block(-W, -1.6, -W - t / 2, -3.2, H, -W + t / 2, st); p.block(3.2, -1.6, -W - t / 2, W, H, -W + t / 2, st); crown('x', -W, -W + 2.6, -3.4, H, -1); crown('x', -W, 3.4, W - 2.6, H, -1);
-  p.block(-W, -1.6, W - t / 2, W, H, W + t / 2, st); crown('x', W, -W + 2.6, W - 2.6, H, 1); p.block(-W - t / 2, -1.6, -W, -W + t / 2, H, W, st); crown('z', -W, -W + 2.6, W - 2.6, H, -1);
-  p.block(W - t / 2, -1.6, -W, W + t / 2, H, -4, st); crown('z', W, -W + 2.6, -5, H, 1); [[-4, -2.6, 3.9], [-2.6, -1.1, 2.5], [-1.1, .8, 1.1], [.8, 2.4, .5], [2.4, 3.9, 1.7], [3.9, 5.4, 3.3], [5.4, 6.8, 4.5]].forEach(([a, b, h]) => p.block(W - t / 2, -1.6, a, W + t / 2, h, b, { ...st, amp: .16, g: .7 })); p.block(W - t / 2, -1.6, 6.8, W + t / 2, H, W, st); crown('z', W, 8, W - 2.6, H, 1); // trecho desabado
-  p.rubble(W + 1.8, 1, 26, 2.8, .55); p.rubble(W - 1.8, .6, 20, 2.3, .5);
-  // torres redondas
-  const tower = (x, z, r, h, roof) => {
-    const N = 26, g = sweep(k => [x, mix(-1.6, h, k), z], (k, a) => (r + (k < .16 ? (.16 - k) * 2 : 0)) * (1 + (noise3(Math.cos(a) * 2, k * 9, Math.sin(a) * 2 + x) - .5) * .035), 14, N), uv = g.attributes.uv; p.S.add(g, { color: STONE, kind: 13, ro: .92, paint: (a, y, b, c, d, e, i) => ({ em: uv.getX(i) * Math.round(6.283 * r / .74) * .74, me: y, ao: mix(.5, 1, sstep(-.1, 1, y)) }) }); p.ring.push([x, z, r + .04, -2, h]);
-    p.S.add(sweep(k => [x, h - .1 + k * .35, z], () => r + .22, 1, N, { round: false }), { color: STONE, kind: 4, ro: .95 }); p.S.add(new T.CircleGeometry(r + .2, N).rotateX(-HALF), { color: 0x6f6a62, kind: 4, ro: .95, m: M(x, h + .2, z) });
-    if (roof) { p.S.add(sweep(k => [x, h + .1 + k * r * 1.55, z], k => Math.max(.02, (r + .5) * (1 - k) * (1 + .05 * Math.sin(k * 3))), 10, N), { color: 0x7e4028, kind: 15, ro: .85, paint: (a, y, b) => ({ em: Math.atan2(b - z, a - x) * r, me: y * 1.6 }) }); p.log([x, h + r * 1.5, z], [x, h + r * 1.5 + 1.3, z], .04); p.cloth(x + .5, h + r * 1.5 + .95, z, .9, .5, 0x8c2a1a); }
-    else for (let i = 0; i < 9; i++) if (R() > .22) { const a = i / 9 * 6.283; p.S.add(rbox(.95, .5 + R() * .55, .45, .06, 1), { color: STONE, kind: 4, ro: .95, m: M(x + Math.cos(a) * (r - .05), h + .5, z + Math.sin(a) * (r - .05), 0, -a + HALF) }); }
-    for (let i = 0; i < 3; i++) { const a = i * 2.1 + x, y = h * (.45 + i * .14); p.S.add(rbox(.2, 1, .16, .03, 1), { color: 0x0a0908, ro: 1, m: M(x + Math.cos(a) * r, y, z + Math.sin(a) * r, 0, -a + HALF) }); }
-  };
-  tower(-W, -W, 2.9, 8.4, 1); tower(W, -W, 2.9, 7.2, 0); tower(-W, W, 2.9, 7.6, 0); tower(W, W, 3.1, 9.4, 1);
-  // portão
-  for (const s of [-1, 1]) { p.block(s > 0 ? 1.9 : -4.4, -1.6, -W - 1.7, s > 0 ? 4.4 : -1.9, 7, -W + 1.1, st); crown('x', -W - 1.2, s > 0 ? 1.9 : -4.4, s > 0 ? 4.4 : -1.9, 7, -1); }
-  p.block(-1.9, 3.7, -W - 1.2, 1.9, 5.9, -W + .8, st); crown('x', -W - .7, -1.9, 1.9, 5.9, -1); for (let i = 0; i <= 8; i++) { const a = i / 8 * Math.PI, x = Math.cos(a) * 1.75, y = 2.35 + Math.sin(a) * 1.5; p.S.add(rbox(.62, .4, .5, .05), { color: 0x9a9286, kind: 4, ro: .95, m: M(x, y, -W - 1.45, 0, 0, a) }); }
-  for (let i = 0; i < 7; i++) p.S.add(limb([-1.65 + i * .55, 4, -W], [-1.65 + i * .55, 2.35 + (i % 3) * .1, -W], .035, .02, 6, 1), { color: 0x2c2a2a, kind: 8, me: .7, ro: .55 }); for (const y of [2.8, 3.4]) p.S.add(limb([-1.8, y, -W], [1.8, y, -W], .03, .03, 6, 1), { color: 0x2c2a2a, kind: 8, me: .7, ro: .55 });
-  // escada para o alto da muralha
-  for (let i = 0; i < 18; i++) p.block(-W + t / 2, -.4, -12 + i * .52, -W + t / 2 + 1.5, (i + 1) * H / 18, -12 + (i + 1) * .52, { ...st, amp: .02, g: 2 });
-  // torre principal
-  const kx = 6, z0 = 3.5, z1 = 14, kh = 9.2; p.block(-kx - .2, -1, z0 - .2, kx + .2, .16, z1 + .2, { ...st, amp: .03 });
-  p.wall('x', z0, -kx, kx, .14, kh, 1, [[-.95, .95, .16, 2.7], [-4, -3.5, 1.4, 2.7], [3.5, 4, 1.4, 2.7], [-.4, .4, 5.4, 7]], st); p.wall('x', z1, -kx, kx, .14, kh, 1, [[-3.3, -2.8, 5.2, 6.8], [2.8, 3.3, 5.2, 6.8]], st); for (const s of [-1, 1]) p.wall('z', s * (kx - .5), z0 + .5, z1 - .5, .14, s > 0 ? 7.4 : kh, 1, [[7.6, 8.1, 1.4, 2.7], [9.8, 10.3, 5.2, 6.8]], st);
-  crown('x', z0, -kx, kx, kh, -1); crown('x', z1, -kx, kx, kh, 1); crown('z', -kx + .5, z0, z1, kh, -1); p.rubble(kx + 1.6, 10, 16, 1.9, .5);
-  const fl = 4.3; for (let i = 0; i < 14; i++) p.block(-kx + 1, .1, 5 + i * .5, -kx + 2.3, .16 + (i + 1) * (fl - .16) / 14, 5 + (i + 1) * .5, { ...st, amp: .02, g: 2 });
-  const deck = (x0, a, x1, b) => { for (let x = x0; x < x1 - .1; x += .5) p.wood([.48, .1, b - a], x + .25, fl - .05, (a + b) / 2, 3); p.solid(x0, fl - .2, a, x1, fl, b); }; deck(-kx + 2.4, z0 + .5, kx - 1, z1 - .5); deck(-kx + 1, 12, -kx + 2.4, z1 - .5); for (const z of [5.6, 8.4, 11.2]) p.log([-kx + 2.5, fl - .25, z], [kx - 1, fl - .25, z], .12);
-  p.wood([.08, .9, .08], -kx + 2.4, fl + .45, 5.2, 2); p.wood([.08, .9, .08], -kx + 2.4, fl + .45, 8.4, 2); p.wood([.08, .9, .08], -kx + 2.4, fl + .45, 11.8, 2); p.wood([.07, .07, 6.7], -kx + 2.4, fl + .9, 8.5, 3);
-  p.roof.push([-kx, z0, kx, z1, fl, 0]); p.cloth(-2.2, 6, z0 - .56, 1.1, 2.9, 0x8c2a1a, Math.PI); p.cloth(2.2, 6, z0 - .56, 1.1, 2.6, 0x8c2a1a, Math.PI); p.wood([2.6, .1, 1.1], 1.6, .95, 9.2, 1); for (const a of [-1.1, 1.1]) for (const b of [-.4, .4]) p.wood([.1, .8, .1], 1.6 + a, .55, 9.2 + b, 2); p.solid(.3, .1, 8.65, 2.9, 1, 9.75);
-  p.chest(3.6, fl, 12.2, Math.PI, 2); p.chest(-1.2, .16, 12.7, Math.PI, 1); p.chest(-14.6, 0, 13.6, Math.PI * .5, 1); p.chest(12.6, 0, -13.4, -HALF, 1);
-  p.barrel(12, 11.5); p.barrel(12.8, 12.1); p.barrel(11.7, 12.6, .85, .4); p.crate(-10.5, 13.5); p.crate(-11.4, 13.1, .6); p.crate(10.4, -14.6, .8);
-  p.at(-10, -6, 0, () => { for (const s of [-1, 1]) p.log([s * .9, 0, 0], [s * .9, 2, 0], .08); p.log([-1.1, 2, 0], [1.1, 2, 0], .08); }); p.thing('fogueira', 6.5, 0, -6);
-  p.mobs = [[0, -8], [9, 1], [-9, 6], [0, 8], [10, -8], [2, 11]]; return done(p);
-}
-
 export function buildMine() {
   const p = new Place(19), R = p.R, trail = spline(TRACK.map(([x, y, z]) => [x, y, z]));
   const gate = (x, y, z, a, w = 1.42, h = 2.55, r = .14) => { const m = M(x, y, z, 0, a), v = q => new T.Vector3(...q).applyMatrix4(m).toArray(); for (const s of [-1, 1]) p.log(v([s * w, -.3, 0]), v([s * (w - .1), h, 0]), r, 0x6b4b33); p.log(v([-w - .35, h + r, 0]), v([w + .35, h + r + .03, 0]), r * 1.1, 0x6b4b33); for (const s of [-1, 1]) p.log(v([s * (w - .08), h - .62, 0]), v([s * (w - .62), h - .02, 0]), r * .5); };
@@ -136,4 +99,4 @@ export function buildMine() {
   p.crate(3.6, -36.5); p.crate(4.4, -35.9, .55); p.barrel(-3.7, -36.6); p.wood([1.5, .5, .06], 3.2, 1.75, -39.5, 1, { r: [0, .3, -.05] }); p.log([3.2, -.3, -39.45], [3.25, 2.1, -39.45], .06);
   p.mobs = ROOMS.slice(1, 6).map(r => [r.c[0], r.c[2], r.c[1]]); p.deep = true; return done(p);
 }
-function done(p) { const geo = p.S.done(); return { geo, box: p.box, ring: p.ring, roof: p.roof, put: p.put, mobs: p.mobs, deep: p.deep }; }
+export function done(p) { const geo = p.S.done(); return { geo, box: p.box, ring: p.ring, roof: p.roof, put: p.put, mobs: p.mobs, deep: p.deep }; }
