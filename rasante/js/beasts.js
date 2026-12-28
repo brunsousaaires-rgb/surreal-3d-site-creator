@@ -1,11 +1,12 @@
 import * as T from '../vendor/three.module.min.js';
+import { GIANTS } from './giants.js';
 import { M, make, sweep, spline, skin, smin, smax, ell, cap, sstep, clamp01, mix, noise3 } from './sculpt.js';
 
 // Bichos e gente, no mesmo barro do porco (hero.js). Osso: 1 e 2 pernas da frente, 3 e 4 de trás (ou braços), 5 cabeça, 6 orelhas, 7 rabo.
 // rig = [altura e z do quadril da frente, altura e z do de trás], rig2 = [altura e z do pescoço, altura do joelho, 1 se anda em dois pés]
 const ball = (r, w = 12, h = 9) => new T.SphereGeometry(r, w, h), C = c => new T.Color(c);
 
-function quad(d, fine) {
+export function quad(d, fine) {
   const { chest, belly, hip, neck, head, muz, leg, ear, tail, coat, res } = d, [zf, zb] = [leg.zf, leg.zb], hz = head[2];
   const body = (x, y, z) => { let q = ell(x, y, z, 0, ...chest); q = smin(q, ell(x, y, z, 0, ...belly), d.k || .14); q = smin(q, ell(x, y, z, 0, ...hip), d.k || .14); return smin(q, cap(x, y, z, [0, ...neck[0]], [0, ...neck[1]], neck[2], neck[3]), d.kn || .1); };
   const face = (x, y, z) => { let q = ell(x, y, z, 0, ...head.slice(1)); q = smin(q, cap(x, y, z, [0, muz[0], muz[1]], [0, muz[2], muz[3]], muz[4], muz[5]), muz[6] || .05); if (d.cheek) q = smin(q, ell(x, y, z, ...d.cheek), .04); return smax(q, -(Math.hypot(x - d.eye[0] - .012, y - d.eye[1], z - d.eye[2]) - d.eye[3] * 1.05), .012); };
@@ -33,6 +34,11 @@ const BEASTS = {
   vaca: f => quad({ chest: [.98, -.42, .33, .42, .42], belly: [.93, .12, .39, .43, .62], hip: [1.02, .58, .33, .38, .36], neck: [[1.12, -.66], [1.3, -.98], .24, .15], head: [0, 1.3, -1.1, .125, .14, .2], muz: [1.25, -1.2, 1.14, -1.42, .095, .085, .06], cheek: [.06, 1.2, -1.12, .07, .1, .14], eye: [.108, 1.335, -1.17, .024], leg: { x: .2, zf: -.46, zb: .66, t: .86, tb: .92, r0: .15, r1: .068, r2: .05, b0: .2, b1: .075, k: .42, kb: .46, hock: .09, pw: 1.3, pl: 1.4 }, ear: [.13, 1.35, -1.02, .2, .055, .1, 1.45, 0x5d3a28], horn: [[.09, 1.4, -1.03], [.2, 1.44, -1.04], [.27, 1.54, -1.07], [.25, 1.63, -1.1]], hr: .03, hc: 0xb9a888, tail: { p: [[1.24, .88], [1.05, 1.02], [.7, 1.04], [.42, 1.02]], r: t => (t > .8 ? mix(.022, .05, Math.sin((t - .8) / .2 * 3.1)) : mix(.03, .018, t)), c: y => C(y < .56 ? 0x241812 : 0x8a5230) }, k: .2, kn: .16, zh: -.8, kh: .1, res: .05, lo: [-.55, -.03, -1.56], hi: [.55, 1.62, 1.05],
     coat: (X, y, z, ny, x) => { const pt = noise3(x * 1.7 + 4, y * 1.7, z * 1.5) + (y < .5 ? .12 : 0), wh = pt > .57 || (z < -1.05 && X < .05), hoof = y < .07, sn = z < -1.36; return { c: hoof ? C(0x241c17) : sn ? C(0xa87a68) : wh ? C(0xd9cfc0) : C(0x7a4122).lerp(C(0x4a2413), noise3(x * 5, y * 5, z * 5) * .8), k: hoof ? 0 : 7, ro: sn ? .4 : .75 }; },
     extra: S => S.add(ball(.15, 14, 10), { color: 0xc59a8a, ro: .6, kind: 7, m: M(0, .56, .42, 0, 0, 0, 1, .7, 1.15) }) }, f),
+  cavalo: f => { const crest = spline([[1.45, -.5], [1.72, -.76], [1.96, -.99], [2.02, -1.12]].map(([y, z]) => [0, y, z])), hw = (y, z) => 5 + Math.min(.98, sstep(-.56, -1.02, z)); return quad({ chest: [1.14, -.42, .235, .32, .36], belly: [1.13, .08, .275, .29, .56], hip: [1.18, .52, .265, .31, .33], neck: [[1.28, -.6], [1.78, -.98], .2, .115], head: [0, 1.87, -1.08, .088, .112, .15], muz: [1.8, -1.18, 1.55, -1.42, .082, .058, .06], cheek: [.04, 1.8, -1.1, .058, .1, .1], eye: [.079, 1.885, -1.17, .02], leg: { x: .145, zf: -.46, zb: .62, t: 1.02, tb: 1.08, r0: .13, r1: .052, r2: .036, b0: .18, b1: .058, k: .54, kb: .58, hock: .1, pw: 1.45, pl: 1.55, paw: .012 }, ear: [.05, 1.965, -1.03, .13, .034, -.05, .28, 0x5a3420], tail: { p: [[1.38, .8], [1.3, .98], [.95, 1.08], [.55, 1.06]], r: t => .028 + .055 * Math.sin(Math.min(1, t * 1.05) * 2.6), c: () => C(0x1c120c) }, k: .18, kn: .15, zh: -.84, kh: .08, res: .046, lo: [-.5, -.03, -1.54], hi: [.5, 2.06, 1.0],
+    coat: (X, y, z, ny, x) => { const n = noise3(x * 5, y * 5, z * 5), sock = y < .3 && z > 0, hoof = y < .075, star = z < -1.14 && X < .035 && y > 1.66, sn = z < -1.38; return { c: hoof ? C(0x2a211b) : sock || star ? C(0xe0d6c8) : sn ? C(0x3a2620) : C(0x8a4a24).lerp(C(0x54290f), n * .75 + sstep(.5, .25, y) * .8), k: hoof ? 0 : 5, ro: hoof ? .4 : .46 }; },
+    extra: (S, fine) => { // crina em mechas, topete e barbicacho
+      for (const s of fine ? [-1, 1] : [1]) for (let i = 0; i < (fine ? 13 : 5); i++) { const t = i / (fine ? 12 : 4), [, y, z] = crest(t * .97), l = .24 + .07 * Math.sin(i * 2.3), o = s > 0 ? 1 : .55; S.add(sweep(spline([[0, y + .03, z], [s * .09 * o, y + .03, z + .02], [s * .15 * o, y - l * .5, z + .05], [s * .16 * o, y - l * o, z + .07]]), k => [mix(.045, .012, k * k), fine ? .055 : .12], fine ? 9 : 4, fine ? 7 : 5, { round: 1, flip: [0, 0, 1] }), { ro: .7, kind: 6, paint: (a, b, c) => ({ color: C(0x1c120c), bone: hw(b, z) }) }); }
+      S.add(sweep(spline([[0, 2, -1.05], [.02, 2.03, -1.16], [0, 1.88, -1.22]]), k => mix(.045, .01, k), 8, 6, { round: 1 }), { color: 0x1c120c, ro: .7, kind: 6, bone: 5.98 }); } }, f); },
   veado: f => quad({ chest: [.82, -.26, .155, .22, .27], belly: [.82, .08, .165, .19, .36], hip: [.86, .34, .16, .2, .22], neck: [[.92, -.42], [1.24, -.62], .115, .062], head: [0, 1.31, -.7, .068, .078, .12], muz: [1.29, -.76, 1.235, -.92, .05, .03, .035], eye: [.056, 1.335, -.74, .017], leg: { x: .095, zf: -.28, zb: .36, t: .76, tb: .8, r0: .075, r1: .03, r2: .019, b0: .11, b1: .034, k: .4, kb: .44, hock: .075, pw: 1.3, pl: 1.6, paw: .01 }, ear: [.05, 1.36, -.66, .17, .05, -.1, .85, 0xa8764e], nose: [1.24, -.945, .02], tail: { p: [[.95, .52], [.93, .6], [.86, .66]], r: [.032, .02], c: () => C(0xeadfcf) }, k: .1, kn: .09, zh: -.52, kh: .04, res: .03, lo: [-.28, -.03, -1.01], hi: [.28, 1.46, .7],
     horn: [[.035, 1.38, -.66], [.07, 1.5, -.62], [.1, 1.62, -.6], [.09, 1.74, -.63]], hr: .014, hc: 0x7a6248, tine: [[[.075, 1.51, -.62], [.08, 1.58, -.72]], [[.1, 1.62, -.6], [.15, 1.7, -.55]]],
     coat: (X, y, z, ny, x) => { const un = sstep(.74, .66, y) * (y > .55 ? 1 : 0), th = z < -.4 && z > -.6 && ny < -.2; return { c: y < .05 ? C(0x1c1512) : un > .5 || th ? C(0xe0d2bb) : C(0xa66a3a).lerp(C(0x7d4a28), sstep(.85, 1.02, y) * .8 + noise3(x * 8, y * 8, z * 8) * .3), k: y < .05 ? 0 : 7 }; } }, f),
@@ -52,7 +58,7 @@ const BEASTS = {
     }); g.rig = [.2, .02, .3, 0]; g.rig2 = [.36, -.1, .1, 1]; return g;
   },
 };
-export const buildBeast = (k, fine) => BEASTS[k](fine);
+export const buildBeast = (k, fine) => (BEASTS[k] || GIANTS[k])(fine);
 
 // ---------- gente: serve para os amigos e, com outra pele e outra roupa, para os mortos-vivos
 export function buildPerson(dead = false, fine = true) {

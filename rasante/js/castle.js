@@ -1,6 +1,6 @@
 import * as T from '../vendor/three.module.min.js';
-import { M, sweep, limb, noise3, mix, sstep, rbox } from './sculpt.js';
-import { Place, house, done } from './ruins.js';
+import { sweep, limb, noise3, mix, sstep, rbox } from './sculpt.js';
+import { Place, house } from './ruins.js';
 
 // O castelo gigante: 268 m de lado, duas muralhas, uma cidadela e uma torre de 78 m. Uma malha só seria pesada demais,
 // então ele é montado com peças que se repetem (muro, torre, portão, casa…). Cada peça tem uma versão de perto e outra de longe.

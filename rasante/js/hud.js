@@ -46,7 +46,7 @@ export function buildHud() {
 export function makeHud(ui) {
   let last = {}, roseAt = 1e9; const set = (id, v) => { if (last[id] !== v) { last[id] = v; return true; } return false; };
   const bar = (k, v, low) => { const n = Math.round(v * 100); if (set(k, n)) { $(k).style.transform = `scaleX(${v.toFixed(3)})`; $(k + 'N').textContent = n; } if (set(k + 'low', low)) $(k + 'B').classList.toggle('low', low); };
-  const word = (id, t) => { if (set(id, t)) { const e = $(id); e.querySelector('text').textContent = t; e.setAttribute('aria-label', t); } };
+  const word = (id, t) => { if (set(id, t)) { const e = $(id); const x = e.querySelector('text'); x.textContent = t; x.style.fontSize = t.length > 7 ? (13 * 7.6 / t.length).toFixed(1) + 'px' : ''; e.setAttribute('aria-label', t); } };
   return {
     fit(w, h) { document.documentElement.style.setProperty('--u', Math.max(.78, Math.min(1.7, Math.min(h / 400, w / 760))).toFixed(3) + 'px'); },
     // dez vezes por segundo já basta

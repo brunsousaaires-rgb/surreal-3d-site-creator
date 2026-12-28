@@ -1,12 +1,12 @@
-import { clamp, smooth, heightAt, biome, around } from './world.js';
+import { clamp, heightAt, biome, around } from './world.js';
 import { cave, roofed } from './places.js';
 
-// O que se aprende depois de ter casa: roupa e temperatura, pesca, horta e jet-ski.
+// O que se aprende depois de ter casa: roupa e temperatura, pesca e horta. Cavalo e carroça estão em ride.js.
 const R = Math.random, MOD = 3;
 export const WEAR = { leve: 'Sem camisa', normal: 'Camisa', quente: 'Casaco' };
 export const CROP = { sem_milho: 'milho', sem_abobora: 'abobora' };
 
-export function makeSkills({ G, me, inp, audio, ui, parts, support, push, drop, hurt, puff, wear }) {
+export function makeSkills({ G, me, audio, ui, parts, drop, hurt, puff, wear }) {
   // ---------- abrigo: telhado, laje ou casa pronta em cima. Devolve o retângulo seco [x0, z0, x1, z1, altura]
   function shelter() {
     const S = G.S, r = roofed(S.x, S.y, S.z); if (r) return [r[0] - .4, r[1] - .4, r[2] + .4, r[3] + .4, r[4]]; const top = new Map(); for (const p of S.pieces) if ((p.k === 'telhado' || p.k === 'piso') && p.y > S.y + 1.4 && p.y < S.y + 7 && Math.abs(p.x - S.x) < 26 && Math.abs(p.z - S.z) < 26) top.set(Math.round(p.x / MOD) + ',' + Math.round(p.z / MOD), p.y);
@@ -45,25 +45,12 @@ export function makeSkills({ G, me, inp, audio, ui, parts, support, push, drop, 
   function harvest(p) { const c = p.crop, n = 2 + (R() * 2 | 0); for (let i = 0; i < (c === 'milho' ? n : 1 + (R() * 1.6 | 0)); i++) drop(c, 1, p.x, p.y + .5, p.z, .4); drop('sem_' + c, 1 + (R() * 1.8 | 0), p.x, p.y + .4, p.z, .4); G.S.crop = (G.S.crop || 0) + 1; audio.hit(1800, 700, .2, .3, 1); puff(10, p.x, p.y + .5, p.z, [.24, .32, .1], .8, .05); G.setPiece(p, { crop: '', g: 0 }); }
   function growth(dt) { let ch = 0; for (const p of G.S.pieces) if (p.k === 'canteiro' && p.crop && p.g < 1) { const o = Math.floor(p.g * 24); p.g = Math.min(1, p.g + dt / 260 * (1 + G.sky.rain * 1.4)); if (Math.floor(p.g * 24) !== o) ch = 1; } if (ch) G.built = 1; }
 
-  // ---------- jet-ski
-  function mount(p) { me.ride = p; Object.assign(p, { v: 0, vx: 0, vz: 0, vy: 0, roll: 0, pit: 0 }); me.line = null; me.vx = me.vz = me.vy = 0; G.S.yaw = p.a; G.S.pitch = -.1; audio.tone(80, 190, .6, .25, 'sawtooth'); G.S.rode = 1; G.built = 1; if (!G.told.ski) { G.told.ski = 1; ui.say('O direcional acelera e vira. Pular solta o turbo', 4); } }
-  function leave() { const p = me.ride, S = G.S; me.ride = null; p.v = 0; const b = { x: p.x + Math.cos(p.a) * 1.35, z: p.z - Math.sin(p.a) * 1.35, y: p.y }; p.y = Math.max(heightAt(p.x, p.z), 0) + .02; push(b, .32, 1.7, around(b.x, b.z, 4)); S.x = b.x; S.z = b.z; S.y = Math.max(support(S.x, S.z, p.y + 1)[0], -1); me.vy = 0; G.built = 1; G.setPiece(p, { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), a: +p.a.toFixed(3) }); }
-  const near = [];
-  function ride(dt) {
-    const p = me.ride, S = G.S, turbo = inp.jump && S.food > 0, l = Math.hypot(inp.mx, inp.mz), mz = Math.abs(inp.mz) < .2 ? 0 : inp.mz, want = mz > 0 ? Math.min(1, l) * (turbo ? 34 : 23) : turbo ? 20 : mz * 7; p.v += (want - p.v) * (1 - Math.exp(-(want > p.v ? 1.1 : .9) * dt)); p.turbo = turbo ? 1 : 0;
-    const da = -inp.mx * 1.75 * (.35 + .65 * smooth(0, 7, Math.abs(p.v))) * dt * (p.v < -.5 ? -1 : 1); p.a += da; S.yaw += da; if (Math.abs(p.v) > 3) { const e = ((p.a - S.yaw) % 6.2832 + 9.4248) % 6.2832 - 3.1416; S.yaw += e * (1 - Math.exp(-1.1 * dt)); }
-    const fx = -Math.sin(p.a), fz = -Math.cos(p.a), g = 1 - Math.exp(-3.6 * dt); p.vx += (fx * p.v - p.vx) * g; p.vz += (fz * p.v - p.vz) * g; const sp = Math.hypot(p.vx, p.vz), gh = (x, z) => Math.max(heightAt(x, z), 0), b = { x: p.x + p.vx * dt, z: p.z + p.vz * dt, y: p.y };
-    if (sp > .5 && gh(b.x + p.vx / sp * 1.7, b.z + p.vz / sp * 1.7) - p.y > 1.7) { p.vx *= -.3; p.vz *= -.3; p.v *= -.25; b.x = p.x; b.z = p.z; if (sp > 5) { audio.stone(); me.shake = .3; } } push(b, .75, 1.5, around(b.x, b.z, 5, near)); if (b.bump && sp > 6) { p.v *= .45; p.vx *= .4; p.vz *= .4; me.shake = .35; audio.stone(); } p.x = b.x; p.z = b.z;
-    const h0 = gh(p.x + fx * 1.1, p.z + fz * 1.1), h1 = gh(p.x - fx * 1.1, p.z - fz * 1.1), h = Math.max((h0 + h1) / 2, gh(p.x, p.z), support(p.x, p.z, p.y)[0]) + .4 + Math.sin(G.t * 2.3) * .035; if (p.y < h + .5) p.vy += ((h - p.y) * 46 - p.vy * 8) * dt; else p.vy -= 13 * dt; p.y += p.vy * dt; if (p.y < h - .3) { p.y = h - .3; p.vy = Math.max(0, p.vy); }
-    p.pit += (clamp(Math.atan2(h0 - h1, 2.2), -.6, .6) + (turbo ? .07 : 0) + clamp(p.vy * .02, -.2, .2) - p.pit) * (1 - Math.exp(-7 * dt)); p.roll += (-inp.mx * smooth(0, 12, Math.abs(p.v)) * .5 - p.roll) * (1 - Math.exp(-5 * dt)); S.x = p.x; S.z = p.z; S.y = p.y + .3; me.speed = sp; me.run = 0; me.ground = me.swim = false; me.vx = me.vz = me.vy = 0;
-    const low = p.y - gh(p.x, p.z) < 1.4, wet = heightAt(p.x, p.z) < 0; if (low && sp > 4 && R() < dt * Math.min(40, sp * 1.8)) { const c = wet ? [.62, .72, .78] : biome(p.x, p.z) > .5 ? [.8, .85, .95] : [.42, .2, .1]; parts.emit(p.x - fx * 1.2 + (R() - .5), gh(p.x, p.z) + .1, p.z - fz * 1.2 + (R() - .5), -fx * 2 + (R() - .5) * 3, 1 + R() * 1.6, -fz * 2 + (R() - .5) * 3, .9, ...c, wet ? .22 : .42, G.t); }
-  }
   return {
-    shelter, climate, angle, growth, ride, mount, leave,
+    shelter, climate, angle, growth,
     // o que cada coisa faz quando se toca em Usar: devolve [texto do botão, ação] ou null
     act(p, s) {
-      if (me.ride) return ['Descer', leave]; if (me.line) return [me.line.bite ? 'Puxar' : 'Recolher', reel];
-      if (p?.k === 'jetski') return ['Montar', () => mount(p)]; if (p?.k === 'bau') return ['Abrir', () => ui.chest(p)];
+      if (me.line) return [me.line.bite ? 'Puxar' : 'Recolher', reel];
+      if (p?.k === 'bau') return ['Abrir', () => ui.chest(p)];
       if (p?.k === 'canteiro') { if (p.crop && p.g >= 1) return ['Colher', () => harvest(p)]; if (!p.crop && CROP[s?.id]) return ['Semear', () => { G.setPiece(p, { crop: CROP[s.id], g: 0 }); G.spend(); G.inv = 1; audio.dirt(); puff(5, p.x, p.y + .1, p.z, [.35, .17, .09], .5, .03); }]; if (p.crop && s?.id === 'osso') return ['Adubar', () => { G.setPiece(p, { g: Math.min(1, p.g + .4) }); G.spend(); G.inv = 1; audio.dirt(); puff(8, p.x, p.y + .4, p.z, [.8, .78, .7], .5, .03); }]; }
       if (s?.id === 'vara') return G.water(15) ? ['Pescar', cast] : null; if (s?.id === 'enxada') return G.ray.k === 'ground' && G.ray.t < 4 ? ['Arar', till] : null; if (s?.id === 'casaco') return ['Vestir', () => G.dress('quente')]; if (CROP[s?.id]) return ['Semear', () => ui.say('Are a terra com a enxada e semeie no canteiro', 3)]; return null;
     },

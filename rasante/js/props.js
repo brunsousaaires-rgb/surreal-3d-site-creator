@@ -15,8 +15,8 @@ export const FAR = 330;
 export function makeProps(U, scene, shadowScene, atlas) {
   const uHit = { value: new T.Vector4() }, uEye = { value: new T.Vector3(0, 0, FAR) };
   const cuts = makeCuts(U, scene);
-  const mk = def => new T.ShaderMaterial({
-    side: T.DoubleSide, defines: { [def]: 1 }, uniforms: { ...U, ...cuts.uni, uHit, uEye, uAtlas: { value: atlas } },
+  const mk = (def, more) => new T.ShaderMaterial({
+    side: T.DoubleSide, defines: { [def]: 1, ...more }, uniforms: { ...U, ...cuts.uni, uHit, uEye, uAtlas: { value: atlas } },
     vertexShader: INST + `varying vec3 vP,vN,vC,vM,vO; varying vec2 vT; varying float vVar;
 void main(){ vec3 p=sway(position,instanceMatrix,aVar); vO=position; vC=color; vM=aMat; vT=aUv; vVar=aVar; vec4 l=instanceMatrix*vec4(p,1.); vP=l.xyz; vN=mat3(instanceMatrix)*normal; gl_Position=projectionMatrix*viewMatrix*l; }`,
     fragmentShader: COMMON + CUTS + /* glsl */`uniform sampler2D uAtlas; varying vec3 vP,vN,vC,vM,vO; varying vec2 vT; varying float vVar;
@@ -42,14 +42,17 @@ void main(){
     if(vVar>=2.){ vec4 o=texture(uNoise,vec2(vO.x+vO.y*.7,vO.z-vO.y*.6)*.62+var); float s=smoothstep(.56,.64,o.a*.55+o.r*.45); if(vVar<3.){ a=mix(a,vec3(.012,.012,.015),s); ro=mix(ro,.3,s); } else { a=mix(a,vec3(.62,.26,.10)*(.7+.6*n2.a),s); ro=mix(ro,.38,s); me=s*.55; } }
   } else if(card||tr>.4){ a*=.65+.75*var; if(card){ a*=.38+1.15*lf.r; N=normalize(N+(normalize(cross(N,vec3(.01,1.,.02)))*(lf.g-.5)+vec3(0.,1.,0.)*(lf.b-.5))*1.3*uFx[1]); ro=mix(.72,.48,lf.r); ao*=.5+.6*lf.r; } if(vC.b<.07){ // outono: cada árvore tem o seu tom, do verde ao âmbar, ao cobre e ao vinho; umas folhas puxam para o vizinho
       float v=fract(var*7.31+n.r*.22); vec3 t=v<.30?vec3(.72,1.08,.70):v<.54?vec3(1.36,1.02,.55):v<.74?vec3(1.62,.78,.36):v<.84?vec3(1.55,.50,.30):vec3(.95,1.05,.62); a=mix(a,a*t,(1.-bio)*.92*uFx[0]); } a*=.7+.6*n2.r; if(vC.r<.4){ float sec=aridAt(vP.xz)*uFx[0]; a=mix(a,vec3(dot(a,vec3(.45,.5,.05)))*vec3(1.35,1.05,.55),sec*.8); } }
-  #ifdef LITE
+  #ifdef MEIO
+  else if(bark){ vec2 bu=vec2((-vT.x-1.)*2.,vT.y*.34+var); float g=smoothstep(.35,1.2,texture(uNoise,bu).b*.55+texture(uNoise,bu*vec2(2.,.6)+.3).r*.6+n2.a*.35); a*=.34+.72*g; a=mix(a,a*vec3(.86,.95,1.05)+.006,n.r*.7); ao*=.62+.42*g; a=mix(a,vec3(.165,.165,.130)*(.4+.7*g),smoothstep(.64,.78,n2.r)*.4*g*(1.-bio)); } // a mesma casca, sem o relevo
+  else a*=.55+.7*n2.a;
+  #elif defined(LITE)
   else a*=.55+.7*n2.a;
   #else
   else if(bark){ // casca: placas altas separadas por sulcos fundos, com o relevo tirado da própria altura
     vec2 bu=vec2((-vT.x-1.)*2.,vT.y*.34+var); vec2 e=vec2(.012,0.); 
     #define BK(q) (texture(uNoise,(q)*vec2(1.,1.)).b*.55+texture(uNoise,(q)*vec2(2.,.6)+.3).r*.6+texture(uNoise,(q)*vec2(4.,2.4)).a*.35)
     float h=BK(bu), hx=BK(bu+e), hy=BK(bu+e.yx); vec3 tg=normalize(cross(vec3(0.,1.,0.),N)+1e-4); N=normalize(N+(tg*(hx-h)+vec3(0.,1.,0.)*(hy-h)*.45)*-5.*uFx[1]);
-    float g=smoothstep(.35,1.2,h); a*=.34+.72*g; a=mix(a,a*vec3(.86,.95,1.05)+.006,n.r*.7); float fk=texture(uNoise,bu*vec2(3.,1.1)+.7).r; a=mix(a,vec3(.255,.120,.055)*(.35+.7*g),smoothstep(.62,.74,fk)*.6*g); a=mix(a,vec3(.165,.165,.130)*(.4+.7*g),smoothstep(.64,.78,n2.r)*.4*g*(1.-bio)); a*=.80+.4*texture(uNoise,bu*vec2(7.,5.)).a; // lascas soltas cor de ferrugem e líquen claro ao*=.62+.42*g; ro=1.-.18*g; float mo=smoothstep(.55,.75,n.a*.5+n.r*.5+(1.-smoothstep(0.,1.3,vO.y))*.22)*(1.-bio); a=mix(a,vec3(.095,.125,.035)*(.6+g),mo*.4); // musgo no pé
+    float g=smoothstep(.35,1.2,h); a*=.34+.72*g; a=mix(a,a*vec3(.86,.95,1.05)+.006,n.r*.7); float fk=texture(uNoise,bu*vec2(3.,1.1)+.7).r; a=mix(a,vec3(.255,.120,.055)*(.35+.7*g),smoothstep(.62,.74,fk)*.6*g); a=mix(a,vec3(.165,.165,.130)*(.4+.7*g),smoothstep(.64,.78,n2.r)*.4*g*(1.-bio)); a*=.80+.4*texture(uNoise,bu*vec2(7.,5.)).a; /* lascas soltas cor de ferrugem e líquen claro */ ao*=.62+.42*g; ro=1.-.18*g; float mo=smoothstep(.55,.75,n.a*.5+n.r*.5+(1.-smoothstep(0.,1.3,vO.y))*.22)*(1.-bio); a=mix(a,vec3(.095,.125,.035)*(.6+g),mo*.4); // musgo no pé
     a*=mix(1.,.45+.55*smoothstep(1.,1.35,ct),step(ct,1.4)); // casca machucada na beira do corte
   } else if(vT.x<-.7) a*=.8+.4*n2.a; else { a*=.7+.5*n2.a+.2*n.r; float sp=step(.86,fract(vT.y*9.))*smoothstep(.72,.95,vM.y); a=mix(a,vec3(.72,.66,.48),sp*smoothstep(26.,6.,distance(cameraPosition,vP))*.6); } // topo cortado; cacto com espinhos nas quinas
   #endif
@@ -61,13 +64,13 @@ void main(){
   vec3 c=lit(vP,N,V,a,ro,me,ao,sh*mix(1.,smoothstep(.1,.6,ao),uFx[3]*.5),max(tr,sn*.8)*uFx[0],mix(mix(a,vec3(.5,.3,.05),.35),vec3(.62,.8,1.)*a,sn));
   gl_FragColor=vec4(applyFog(c+popped(vP,a),vP),1.);
 }` });
-  const mat = mk('FOLHA'), matF = mk('LITE'); // de perto e de longe: o de longe pula casca, brilho e sombra fina
+  const mat = mk('FOLHA'), matF = mk('LITE'), matM = mk('LITE', { MEIO: 1 }); // de perto e de longe: o de longe pula casca, brilho e sombra fina
   const dep = new T.ShaderMaterial({ side: T.DoubleSide, colorWrite: false, uniforms: { uTime: U.uTime, uHit, uEye, uAtlas: { value: atlas } }, vertexShader: INST + 'varying vec2 vT; void main(){ vT=aUv; gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(sway(position,instanceMatrix,aVar),1.); }', fragmentShader: 'uniform sampler2D uAtlas; varying vec2 vT; void main(){ if(vT.x>-.5&&texture2D(uAtlas,vT).a<.4) discard; gl_FragColor=vec4(1.); }' });
   const kinds = {}, e = new Float32Array(16); e[15] = 1;
   const def = (k, geo, cap, sc, m0) => { const g = share(geo), v = new T.InstancedBufferAttribute(new Float32Array(cap), 1); g.setAttribute('aVar', v); const m = new T.InstancedMesh(g, m0, cap); m.frustumCulled = false; m.count = 0; m.visible = false; sc.add(m); return (kinds[k] = { m, v, cap, n: 0 }); };
   const G = buildFlora();
-  const cap = { pine: 60, pineM: 240, pineF: 1300, tree: 60, treeM: 240, treeF: 500, treeX: 1100, palm: 24, palmM: 60, palmF: 260, mata: 40, mataM: 150, mataF: 900, moita: 60, moitaF: 420, rockX: 500, cactus: 30, cactusF: 160, rock: 70, rockF: 600, stump: 120 };
-  const far = k => /[FX]$/.test(k); for (const k in G) def(k, G[k], cap[k], scene, far(k) ? matF : mat).m.renderOrder = far(k) ? 4 : /M$/.test(k) ? 2 : 1; // do perto para o longe: o que fica coberto nem é pintado
+  const cap = { pine: 60, pineM: 240, pineF: 1300, tree: 60, treeM: 240, treeF: 500, treeX: 1100, palm: 24, palmM: 60, palmF: 260, mata: 40, mataM: 150, mataF: 400, mataX: 900, moita: 60, moitaF: 420, rockX: 500, cactus: 30, cactusF: 160, rock: 70, rockF: 600, stump: 120 };
+  const far = k => /[FX]$/.test(k); for (const k in G) def(k, G[k], cap[k], scene, far(k) ? matF : /M$/.test(k) ? matM : mat).m.renderOrder = far(k) ? 4 : /M$/.test(k) ? 2 : 1; // do perto para o longe: o que fica coberto nem é pintado
   for (const [k, g] of [['pine', 'pineF'], ['tree', 'treeF'], ['palm', 'palmF'], ['mata', 'mataF'], ['moita', 'moitaF'], ['cactus', 'cactusF'], ['rock', 'rockF']]) def('s_' + k, G[g], 260, shadowScene, dep); // sombra com a versão leve
   for (const k of ['pine', 'tree', 'palm', 'mata']) { def('d_' + k, G[k], 4, scene, mat); def('ds_' + k, G[k + 'F'], 4, shadowScene, dep); } // árvores caindo
   const push = (K, o) => { if (K.n >= K.cap) return; const c = Math.cos(o.r) * o.sc, s = Math.sin(o.r) * o.sc; e[0] = c; e[1] = 0; e[2] = -s; e[4] = 0; e[5] = o.sc * o.sy; e[6] = 0; e[8] = s; e[9] = 0; e[10] = c; e[12] = o.x; e[13] = o.y; e[14] = o.z; K.m.instanceMatrix.array.set(e, K.n * 16); K.v.array[K.n] = o.v; K.n++; };
@@ -113,7 +116,7 @@ void main(){ float r=aP.w*6.283, c=cos(r), s=sin(r), h=aH.x; mat2 R=mat2(c,s,-s,
       const near = [], one = o => {
         const ox = o.x - x, oz = o.z - z, d = Math.hypot(ox, oz); if (d > FAR || hidden.has(o) || (o.t === 'moita' && d > 95)) return; const cut = isGone(o), f = ox * dx + oz * dz, seen = d < 9 || f > d * cos, tr = TREE[o.t] === 1;
         if (cut) { if (tr && seen && d < 70) push(kinds.stump, { ...o, sy: 1, y: o.y + .04 }); return; }
-        if (seen) near.push([d, kinds[tr ? (d < 26 ? o.t : d < 85 ? o.t + 'M' : o.t === 'tree' && d > 165 ? 'treeX' : o.t + 'F') : d < 30 ? o.t : o.t === 'rock' && d > 80 ? 'rockX' : o.t + 'F'], o]);
+        if (seen) near.push([d, kinds[tr ? (d < 20 ? o.t : d < 78 ? o.t + 'M' : d > 140 && (o.t === 'tree' || o.t === 'mata') ? o.t + 'X' : o.t + 'F') : d < 30 ? o.t : o.t === 'rock' && d > 80 ? 'rockX' : o.t + 'F'], o]);
         if (o.cave) return; if (Math.hypot(o.x - fx, o.z - fz) < 62) push(kinds['s_' + o.t], o);
         if (na < aoCap && Math.abs(o.x - ax) < 108 && Math.abs(o.z - az) < 108) aoA.array.set([o.x - ax, o.z - az, (tr ? 3.1 : o.t === 'rock' ? 1.9 : 1) * o.sc * 1.2, .85], na++ * 4);
       };

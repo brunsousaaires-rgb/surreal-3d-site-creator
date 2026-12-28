@@ -12,7 +12,7 @@ const zip = async o => b64(await pipe(new TextEncoder().encode(JSON.stringify(o)
 async function unzip(s) { const rd = new Blob([un64(s)]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), out = []; let n = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; if ((n += value.length) > 6e6) throw new Error('grande demais'); out.push(value); } return JSON.parse(await new Blob(out).text()); }
 const slots = L => (Array.isArray(L) ? L.slice(0, 24) : []).map(s => (s && Object.hasOwn(ITEMS, s.id) && num(s.n, 99) > 0 ? { id: s.id, n: Math.floor(s.n), ...(ITEMS[s.id].dur ? { d: num(s.d, 999) || ITEMS[s.id].dur } : {}) } : null));
 // tudo o que chega de fora é conferido antes de entrar no mundo
-function piece(p) { if (!p || typeof p !== 'object' || !Object.hasOwn(ITEMS, p.k) || !ITEMS[p.k].put || typeof p.i !== 'string' || p.i.length > 12) return null; for (const k of ['x', 'y', 'z', 'a']) if (num(p[k]) === null) return null; const o = { k: p.k, i: p.i, x: p.x, y: p.y, z: p.z, a: p.a }; if (p.w) o.w = 1; if (p.open) o.open = true; if (p.crop === 'milho' || p.crop === 'abobora') { o.crop = p.crop; o.g = Math.min(1, Math.max(0, num(p.g) ?? 0)); } if (p.k === 'bau') { o.inv = slots(p.inv); while (o.inv.length < 24) o.inv.push(null); } return o; }
+function piece(p) { if (!p || typeof p !== 'object' || !Object.hasOwn(ITEMS, p.k) || !ITEMS[p.k].put || typeof p.i !== 'string' || p.i.length > 12) return null; for (const k of ['x', 'y', 'z', 'a']) if (num(p[k]) === null) return null; const o = { k: p.k, i: p.i, x: p.x, y: p.y, z: p.z, a: p.a }; if (p.w) o.w = 1; if (p.open) o.open = true; if (p.crop === 'milho' || p.crop === 'abobora') { o.crop = p.crop; o.g = Math.min(1, Math.max(0, num(p.g) ?? 0)); } if (p.k === 'bau' || p.k === 'carroca') { o.inv = slots(p.inv); while (o.inv.length < 24) o.inv.push(null); } return o; }
 
 export function makeNet({ G, props, terrain, ui, onlist, onenter, onleave }) {
   let room = null, user = null, me = '', host = '', open = true, playing = false, tick = 0, wait = 0, gone = 0; const names = new Map(), M = new Map(); // M: quem está no mesmo mundo que eu
@@ -40,13 +40,13 @@ export function makeNet({ G, props, terrain, ui, onlist, onenter, onleave }) {
     for (const p of peers()) {
       const q = P(p); if (q.v !== 1) continue; if (!playing || !same(p) || joining) { if (joining && p.peer === joining.id) receive(q); continue; } now.add(p.peer); let m = M.get(p.peer);
       if (!m) { M.set(p.peer, m = { id: p.peer, x: 0, y: -99, z: 0, yaw: 0, sp: 0, ph: 0, arm: 0, held: null, wear: 'normal', fresh: 1 }); if (seen[p.peer] === undefined) seen[p.peer] = (num(q.e?.[0]?.[0], 1e9) ?? 1) - 1; ui.say(p.peer === host ? `Você está no mundo de ${name(p.peer)}` : `${name(p.peer)} entrou no mundo`, 3); if (!host && !dump) offer(p.peer); }
-      const s = q.s; if (Array.isArray(s) && s.length >= 8 && s.slice(0, 5).every(v => num(v) !== null)) { m.nx = s[0]; m.ny = s[1]; m.nz = s[2]; m.nyaw = s[3]; m.pit = s[4]; m.fl = s[5] | 0; m.held = Object.hasOwn(ITEMS, s[6]) ? s[6] : null; m.wear = ['leve', 'normal', 'quente'][s[7]] || 'normal'; m.skid = s[9]; m.sk = Array.isArray(s[8]) && s[8].every(v => num(v) !== null) ? s[8] : null; if (m.fresh) { m.fresh = 0; m.x = m.nx; m.y = m.ny; m.z = m.nz; m.yaw = m.nyaw; } }
+      const s = q.s; if (Array.isArray(s) && s.length >= 8 && s.slice(0, 5).every(v => num(v) !== null)) { m.nx = s[0]; m.ny = s[1]; m.nz = s[2]; m.nyaw = s[3]; m.pit = s[4]; m.fl = s[5] | 0; m.held = Object.hasOwn(ITEMS, s[6]) ? s[6] : null; m.wear = ['leve', 'normal', 'quente'][s[7]] || 'normal'; m.sk = Array.isArray(s[8]) && s[8].length === 6 && s[8].every(v => num(v) !== null) ? s[8] : null; m.cart = m.sk && typeof s[9] === 'string' ? s[9] : null; m.ck = m.cart && Array.isArray(s[10]) && s[10].length === 4 && s[10].every(v => num(v) !== null) ? s[10] : null; if (m.fresh) { m.fresh = 0; m.x = m.nx; m.y = m.ny; m.z = m.nz; m.yaw = m.nyaw; } }
       if (Array.isArray(q.e)) for (const e of q.e) { if (!Array.isArray(e) || num(e[0], 1e9) === null || e[0] <= seen[p.peer]) continue; seen[p.peer] = e[0]; try { apply(p.peer, e[1], e.slice(2)); } catch (x) { console.warn('mensagem de amigo ignorada', x); } }
       if (p.peer === host && Array.isArray(q.m)) mobs(q.m);
       if (dump && dump.to === p.peer && q.k && q.k[0] === dump.id && q.k[1] === dump.i) { dump.i++; if (dump.i >= dump.L.length) dump = null; }
       if (!host && !dump && q.ask === 1) offer(p.peer);
     }
-    for (const [id] of M) if (!now.has(id)) { M.delete(id); if (id !== host) ui.say(`${names.get(id) || 'Seu amigo'} saiu do mundo`); } trim();
+    for (const [id, m] of M) if (!now.has(id)) { M.delete(id); if (!host && m.sk) G.rd.park(m.sk[0], m.sk[2], m.sk[3]); if (id !== host) ui.say(`${names.get(id) || 'Seu amigo'} saiu do mundo`); } trim();
   }
   function apply(from, t, a) {
     const S = G.S, by = i => S.pieces.find(p => p.i === a[i]);
@@ -60,9 +60,13 @@ export function makeNet({ G, props, terrain, ui, onlist, onenter, onleave }) {
     else if (t === 'dk') { const i = G.drops.findIndex(d => d.net === a[0]); if (i >= 0) { if (num(a[1], 99) > 0) G.drops[i].n = a[1]; else G.drops.splice(i, 1); } }
     else if (t === 'mt') { if (a[0] === me && Object.hasOwn(KINDS, a[1]) && a.slice(2, 5).every(v => num(v) !== null)) G.mobs.loot(a[1], a[2], a[3], a[4]); }
     else if (t === 'at') { if (a[0] === me && from === host && Object.hasOwn(KINDS, a[2])) G.hurt(Math.min(30, Math.max(0, num(a[1]) ?? 0)), `${KINDS[a[2]].name} pegou você`); }
+    else if (t === 'mn' && !host) { const i = G.pigs.findIndex(p => p.id === a[0] && p.tame); if (i >= 0) G.pigs.splice(i, 1); }
+    else if (t === 'dm' && !host) { if (a.slice(0, 3).every(v => num(v) !== null) && a.length >= 3 && G.pigs.filter(p => p.tame).length < 60) G.rd.park(a[0], a[1], a[2]); }
+    else if (t === 'fd' && !host) { const p = G.pigs.find(p => p.id === a[0]); if (p?.k === 'cavalo' && !p.dead) G.rd.fed(p); }
+    else if (t === 'hc' && !host) { const p = G.pigs.find(p => p.id === a[0] && p.tame); if (p && a.slice(1, 4).every(v => num(v) !== null) && Math.hypot(a[1] - p.x, a[2] - p.z) < 25) Object.assign(p, { x: a[1], z: a[2], yaw: a[3], ty: a[3], sp: 0, st: 'olha', w: 6 }); }
     else if (t === 'ht' && !host) { const p = G.pigs.find(p => p.id === a[0]), f = M.get(from); if (p && !p.dead && f) G.mobs.strike(p, Math.min(20, Math.max(0, num(a[1]) ?? 0)), f, f); }
   }
-  function mobs(L) { for (const r of L.slice(0, 24)) { if (!Array.isArray(r) || r.length < 7 || r.some(v => num(v, 1e7) === null) || !KN[r[1]]) continue; const [id, k, x, y, z, a, f] = r; let p = G.pigs.find(p => p.id === id); if (!p) { p = G.mobs.spawn(x / 10, z / 10, false, KN[k], y / 10); p.id = id; p.yaw = a / 50; G.pigs.push(p); } p.nx = x / 10; p.ny = y / 10; p.nz = z / 10; p.ty = a / 50; p.nd = f & 1; if (f & 2 && p.hurt < .3) p.hurt = .8; p.age = 0; } }
+  function mobs(L) { for (const r of L.slice(0, 24)) { if (!Array.isArray(r) || r.length < 7 || r.some(v => num(v, 1e7) === null) || !KN[r[1]]) continue; const [id, k, x, y, z, a, f] = r; let p = G.pigs.find(p => p.id === id); if (!p) { p = G.mobs.spawn(x / 10, z / 10, false, KN[k], y / 10); p.id = id; p.yaw = a / 50; G.pigs.push(p); } p.nx = x / 10; p.ny = y / 10; p.nz = z / 10; p.ty = a / 50; p.nd = f & 1; p.tame = f & 4 ? 1 : 0; p.air = f & 8; p.blaze = f & 16; if (f & 2 && p.hurt < .3) p.hurt = .8; p.age = 0; } }
 
   // ---------- mundo indo para quem chega
   async function offer(to) {
@@ -81,7 +85,7 @@ export function makeNet({ G, props, terrain, ui, onlist, onenter, onleave }) {
   }
   function quit(why, quiet) { const was = host || joining; host = ''; joining = null; dump = null; M.clear(); out = []; gone = 0; post({ w: null, k: null, e: null, m: null, d: null, s: null, ask: null }); G.pigs.length = 0; if (was && !quiet) onleave(why || ''); }
 
-  G.owner = () => !host; G.friends = () => [...M.values()].filter(m => m.y > -90).map(m => ({ id: m.id, x: m.nx, y: m.ny, z: m.nz, dead: m.fl & 1 }));
+  G.owner = () => !host; G.friends = () => [...M.values()].filter(m => m.y > -90).map(m => ({ id: m.id, x: m.nx, y: m.ny, z: m.nz, dead: m.fl & 1, held: m.held, cart: m.cart }));
   return {
     start, worlds, get on() { return !!room; }, get host() { return host; }, get members() { return M; }, get joining() { return !!joining; }, name, get open() { return open; }, set open(v) { open = v; tick = 0; },
     join(id) { const p = find(id); if (!p) return false; joining = { id, L: [] }; wait = 0; for (const k in seen) delete seen[k]; post({ w: id, ask: 1, h: null, s: null, e: null, a: null }); return true; },
@@ -92,9 +96,9 @@ export function makeNet({ G, props, terrain, ui, onlist, onenter, onleave }) {
       for (const m of M.values()) { if (m.fresh || m.y < -90) continue; const e = 1 - Math.exp(-9 * dt), ox = m.x, oz = m.z; if (Math.hypot(m.nx - m.x, m.nz - m.z) > 12) { m.x = m.nx; m.y = m.ny; m.z = m.nz; } m.x += (m.nx - m.x) * e; m.y += (m.ny - m.y) * e; m.z += (m.nz - m.z) * e; m.yaw += (((m.nyaw - m.yaw) % 6.2832 + 9.4248) % 6.2832 - 3.1416) * e; m.sp += (Math.hypot(m.x - ox, m.z - oz) / Math.max(dt, .001) - m.sp) * Math.min(1, dt * 8); m.ph += m.sp * dt * (m.sp > 5 ? 1.35 : 1.75); }
       if ((tick -= dt) > 0) return; tick = M.size ? .09 : 1; const S = G.S, g = G.me, o = { h: !host && !joining && playing && open ? 1 : null };
       if (M.size) {
-        trim(); const f = (g.dead || away ? 1 : 0) | (g.swing ? 2 : 0) | (g.swim ? 4 : 0), r = g.ride, n2 = v => +v.toFixed(2); o.s = [n2(S.x), n2(S.y), n2(S.z), n2(S.yaw % 6.2832), n2(S.pitch), f, G.held()?.id || 0, ['leve', 'normal', 'quente'].indexOf(S.wear), r ? [n2(r.x), n2(r.y), n2(r.z), n2(r.a % 6.2832), n2(r.pit), n2(r.roll)] : 0]; if (r) o.s.push(r.i);
+        trim(); const f = (g.dead || away ? 1 : 0) | (g.swing ? 2 : 0) | (g.swim ? 4 : 0), r = g.ride, n2 = v => +v.toFixed(2); o.s = [n2(S.x), n2(S.y), n2(S.z), n2(S.yaw % 6.2832), n2(S.pitch), f, G.held()?.id || 0, ['leve', 'normal', 'quente'].indexOf(S.wear), r ? [n2(r.x), n2(r.y), n2(r.z), n2(r.a % 6.2832), n2(r.pit), n2(r.sp)] : 0]; if (r?.cart) { const c = r.cart; o.s.push(c.i, [n2(c.x), n2(c.y), n2(c.z), n2(c.a % 6.2832)]); }
         o.e = window_(); if (!o.e.length) o.e = null; o.a = {}; for (const id of M.keys()) o.a[id] = seen[id] ?? 0; o.d = dump && dump.L.length ? [dump.to, dump.id, dump.i, dump.L.length, dump.L[dump.i]] : null;
-        if (!host) { const L = []; for (const p of G.pigs) { let d = 1e9; for (const m of M.values()) d = Math.min(d, Math.hypot(m.nx - p.x, m.nz - p.z)); if (d < 75) L.push([d, p]); } L.sort((a, b) => a[0] - b[0]); o.m = L.slice(0, dump ? 8 : 16).map(([, p]) => [p.id, KN.indexOf(p.k), Math.round(p.x * 10), Math.round(p.y * 10), Math.round(p.z * 10), Math.round((p.yaw % 6.2832) * 50), (p.dead ? 1 : 0) | (p.hurt > .4 ? 2 : 0)]); }
+        if (!host) { const L = []; for (const p of G.pigs) { let d = 1e9; for (const m of M.values()) d = Math.min(d, Math.hypot(m.nx - p.x, m.nz - p.z)); if (d < 75 || (KINDS[p.k].big > 2 && d < 260)) L.push([d, p]); } L.sort((a, b) => a[0] - b[0]); o.m = L.slice(0, dump ? 8 : 16).map(([, p]) => [p.id, KN.indexOf(p.k), Math.round(p.x * 10), Math.round(p.y * 10), Math.round(p.z * 10), Math.round((p.yaw % 6.2832) * 50), (p.dead ? 1 : 0) | (p.hurt > .4 ? 2 : 0) | (p.tame ? 4 : 0) | (KINDS[p.k].fly && (p.fold ?? 1) < .5 ? 8 : 0) | (p.fire ? 16 : 0)]); }
       } else { o.s = o.e = o.m = o.d = null; } post(o); if (room) read();
     },
   };

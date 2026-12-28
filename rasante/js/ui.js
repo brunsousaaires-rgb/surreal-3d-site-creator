@@ -19,9 +19,9 @@ export function makeUI({ audio, icons }) {
   function bar() { $('bar').innerHTML = G.S.inv.slice(0, BAR).map((s, i) => slot(s, i, i === G.S.sel ? ' on' : '').replace('>', `><em>${i + 1}</em>`)).join(''); hud.hold(G.held()); }
   function sheet() {
     $('grid').innerHTML = G.S.inv.map((s, i) => slot(s, i, (i === pick ? ' on' : '') + (i < BAR ? ' q' : ''))).join('');
-    const s = pick === null ? null : G.S.inv[pick]; const box = G.box; $('tip').textContent = box ? 'Toque num item para guardar no baú' : s ? `${ITEMS[s.id].name}: toque em outro espaço para mover` : `Os ${BAR} primeiros espaços ficam na barra`;
+    const s = pick === null ? null : G.S.inv[pick]; const box = G.box; $('tip').textContent = box ? 'Toque num item para guardar' : s ? `${ITEMS[s.id].name}: toque em outro espaço para mover` : `Os ${BAR} primeiros espaços ficam na barra`;
     $('wear').innerHTML = Object.entries(WEAR).map(([k, n]) => `<button data-w="${k}" aria-pressed="${G.S.wear === k}" ${k === 'quente' && G.S.wear !== k && !G.count('casaco') ? 'disabled' : ''}>${n}</button>`).join('');
-    $('side').textContent = box ? 'Baú' : 'Fazer'; $('recs').hidden = !!box; $('chest').hidden = $('boxT').hidden = !box; if (box) { $('chest').innerHTML = box.inv.map((s, i) => slot(s, i)).join(''); return; }
+    $('side').textContent = box ? ITEMS[box.k].name : 'Fazer'; $('recs').hidden = !!box; $('chest').hidden = $('boxT').hidden = !box; if (box) { $('chest').innerHTML = box.inv.map((s, i) => slot(s, i)).join(''); return; }
     const st = G.stations(), L = RECIPES.map(r => ({ r, ok: G.can(r, st), near: st.has(r[3]), some: Object.keys(r[2]).some(k => G.count(k)) })).map((o, i) => ({ ...o, i })).sort((a, b) => b.ok - a.ok || b.near - a.near || b.some - a.some || a.i - b.i);
     $('recs').innerHTML = L.map(({ r, ok, near, i }) => `<li class="${ok ? 'ok' : ''}">${ic(r[0])}<div><b>${ITEMS[r[0]].name}${r[1] > 1 ? ` <em>${r[1]} un.</em>` : ''}</b><p>${Object.entries(r[2]).map(([k, n]) => `<span class="${G.count(k) >= n ? '' : 'no'}">${ic(k)}${Math.min(G.count(k), 999)}/${n}</span>`).join('')}</p>${near ? '' : `<small>${PLACE[r[3]]}</small>`}</div><button data-r="${i}" ${ok ? '' : 'disabled'}>Fazer</button></li>`).join('');
   }

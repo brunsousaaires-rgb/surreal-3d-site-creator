@@ -72,15 +72,19 @@ export function buildModels() {
 
 const VS = /* glsl */`attribute vec3 color; attribute vec4 aMat,aI; attribute vec2 aBone;
 mat2 r2(float a){ float c=cos(a),s=sin(a); return mat2(c,s,-s,c); }
-uniform vec4 uRig,uRig2; attribute vec3 aJ; // aJ: braço direito, braço esquerdo e pernas dobradas; só gente usa
+uniform vec4 uRig,uRig2; attribute vec3 aJ; // aJ: braço direito, braço esquerdo e pernas dobradas (2: abertas, a cavalo); só gente usa
 void pose(inout vec3 p,inout vec3 n){ // aI = fase do passo, força do passo, cabeça. A parte quebrada do osso é o peso
-  int b=int(aBone.x); if(b==0) return; float w=min(1.,fract(aBone.x)*1.03); vec3 p0=p,n0=n; bool two=uRig2.w>.5;
+  int b=int(aBone.x); if(b==0) return; float w=min(1.,fract(aBone.x)*1.03); vec3 p0=p,n0=n; bool two=uRig2.w==1.||uRig2.w==4., wing=uRig2.w==2.;
+  if(b>7){ float s=p.x<0.?-1.:1., f=aJ.z, ow=b>8?w:0.; vec3 sh=vec3(.17,1.36,-.30), el=vec3(1.02,1.40,-.12), q=p, m=n; q.x*=s; m.x*=s; // asa: a dobra e depois o ombro; f fecha a asa contra o corpo
+    vec3 e=q-el, g=m; e.z*=mix(1.,.42,f); mat2 r=r2(-1.05*f); e.yz=r*e.yz; g.yz=r*g.yz; r=r2(1.32*f); e.xz=r*e.xz; g.xz=r*g.xz; r=r2(mix(aJ.y,-1.25,f)); e.xy=r*e.xy; g.xy=r*g.xy; q=mix(q,e+el,ow); m=mix(m,g,ow);
+    e=q-sh; g=m; e.z*=mix(1.,.6,f*(1.-ow)); r=r2(.75*f); e.xz=r*e.xz; g.xz=r*g.xz; r=r2(mix(aJ.x,.92,f)); e.xy=r*e.xy; g.xy=r*g.xy; q=mix(q,e+sh,b>8?1.:w); m=mix(m,g,b>8?1.:w); q.x*=s; m.x*=s; p=q; n=normalize(m); return; }
   if(b<5){ bool fr=b<3; vec2 o=fr?uRig.xy:uRig.zw; float ph=aI.x+(b==1||b==4?0.:3.1416), a=sin(ph)*aI.y, up=max(0.,cos(ph))*aI.y, kn=uRig2.z;
-    if(two&&!fr) a=a*.8+(b==4?aJ.x:aJ.y);
-    if(kn>.01&&(fr||!two)){ float q=-(up*1.3+(two?aJ.z*1.15:0.))*smoothstep(kn+.07,kn-.07,p0.y); p.yz=r2(q)*(p.yz-vec2(kn,o.y))+vec2(kn,o.y); n.yz=r2(q)*n.yz; if(two) a+=aJ.z; }
-    p.yz=r2(a)*(p.yz-o)+o; n.yz=r2(a)*n.yz; if(kn<.01) p.y+=up*.09*smoothstep(.4,.1,p0.y); }
+    if(two&&!fr) a=a*.8+(b==4?aJ.x:aJ.y); float bz=min(aJ.z,1.);
+    if(kn>.01&&(fr||!two)){ float q=-(up*1.3+(two?bz*1.15:0.))*smoothstep(kn+.07,kn-.07,p0.y); p.yz=r2(q)*(p.yz-vec2(kn,o.y))+vec2(kn,o.y); n.yz=r2(q)*n.yz; if(two) a+=bz; }
+    if(wing) a+=(1.-aJ.z)*(fr?-.95:-1.15);
+    p.yz=r2(a)*(p.yz-o)+o; n.yz=r2(a)*n.yz; if(two&&fr&&aJ.z>1.5){ mat2 sp=r2(b==1?-.62:.62); vec2 e=vec2(b==1?-.07:.07,o.x); p.xy=sp*(p.xy-e)+e; n.xy=sp*n.xy; } if(kn<.01) p.y+=up*.09*smoothstep(.4,.1,p0.y); }
   else if(b<7){ vec2 o=uRig2.xy; float a=-aI.z+(two?0.:sin(aI.x*2.)*aI.y*.12); p.yz=r2(a)*(p.yz-o)+o; n.yz=r2(a)*n.yz; if(b==6) p.y+=sin(aI.x*2.+1.)*aI.y*.02; }
-  else p.x+=sin(uTime*(3.+uRig.x*3.)+aI.x)*.16*max(0.,p.z-uRig.w-.08);
+  else p.x+=sin(uTime*(uRig2.w>1.5?1.5:3.+uRig.x*3.)+aI.x*.5-(uRig2.w>1.5?p.z*1.3:0.))*.16*max(0.,p.z-uRig.w-.08);
   p=mix(p0,p,w); n=normalize(mix(n0,n,w)); }
 `;
 // aI.w: 0 normal, 1 peça (junta neve), 2 na mão, 3 e 4 projeção válida e inválida, 5+ clarão de pancada
@@ -118,6 +122,9 @@ float s=k==9?5.5:1.3; vec4 n=tri(vO*s+vC.r*3.,bw), m=tri(vO*s*3.1,bw), g=tri(vO*
   else if(k==19){ // onça: rosetas
     vec2 g=(bw.x>.45?vO.zy:bw.y>.45?vO.zx:vO.xy)*vec2(12.,14.), i=floor(g); float r=1.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 c=i+vec2(x,y); float h=fract(sin(dot(c,vec2(127.1,311.7)))*43758.5); vec2 d=c+.5+(vec2(h,fract(h*57.))-.5)*.5-g; float l=length(d)+(texture(uNoise,g*.11).a-.5)*.3; r=min(r,min(abs(l-.31)+step(.86,h)*.0,l+.1)); }
     vec4 f=texture(uNoise,vec2(vO.z*2.6,(vO.y+abs(vO.x))*15.)); a=mix(a*(.8+.4*f.a),vec3(.03,.02,.014),smoothstep(.17,.09,r)*.95); N=normalize(N+(vec3(f.a,f.a,f.r)-.5)*.3*bu); }
+  else if(k==20){ // escama: placas em fiadas desencontradas, maiores no dorso, com brilho na crista de cada uma
+    vec2 q=(bw.x>.45?vO.zy:bw.y>.45?vO.zx:vec2(vO.x,vO.y))*vec2(31.,36.); float R=floor(q.y); q.x+=mod(R,2.)*.5; vec2 u=vec2(fract(q.x)-.5,fract(q.y)); float h=fract(sin(dot(vec2(floor(q.x),R),vec2(127.1,311.7)))*43758.5), e=length(vec2(u.x*1.05,(u.y-.62)*.8)), near=smoothstep(26.,5.,length(cameraPosition-vP)); vec4 n=tri(vO*1.7,bw), f=tri(vO*9.,bw);
+    float c=smoothstep(.56,.34,e); a*=(.62+.5*n.r+.22*f.a)*mix(1.,mix(.58,1.,c)*(.86+.28*h),near); ao*=mix(1.,mix(.6,1.,c),near); ro=clamp(ro+.2*(f.a-.5)-.10*c*near,.2,1.); N=normalize(N+(bw.x>.45?vec3(0.,u.y-.5,u.x):bw.y>.45?vec3(u.y-.5,0.,u.x):vec3(u.x,u.y-.5,0.))*c*.75*near*bu+(vec3(n.r,f.r,n.a)-.5)*.3*bu); }
   else if(k>=12&&k<=15){
     float ds=length(cameraPosition-vP), h=0.; vec2 q=vec2(vM.z,vM.y); vec4 n,m; if(k==12){ n=tri(vO*.31,bw); m=tri(vO*.95,bw); } else { n=texture(uNoise,q*1.1+.2); m=texture(uNoise,q*3.7); } // na parede, a posição nela basta e custa um terço
     if(k==12){ // rocha da caverna: camadas, fissuras, piso de terra batida e manchas úmidas
@@ -153,7 +160,7 @@ export { share };
 // Um lote desenha muitas cópias da mesma peça de uma vez
 export class Batch {
   constructor(geo, mats, cap, scene, shadowScene) {
-    this.cap = cap; this.geo = share(geo); this.ai = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4); this.geo.setAttribute('aI', this.ai); if (geo.rig2?.[3] === 1) { this.aj = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3); this.geo.setAttribute('aJ', this.aj); }
+    this.cap = cap; this.geo = share(geo); this.ai = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4); this.geo.setAttribute('aI', this.ai); if (geo.rig2?.[3] === 1 || geo.wing) { this.aj = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3); this.geo.setAttribute('aJ', this.aj); }
     const mk = (mat, sc) => { const m = new T.InstancedMesh(this.geo, mat, cap); m.frustumCulled = false; m.count = 0; m.visible = false; sc.add(m); return m; };
     this.m = mk(mats.mat, scene); this.d = shadowScene ? mk(mats.dep, shadowScene) : null; if (this.d) this.d.instanceMatrix = this.m.instanceMatrix; this.n = 0;
   }
@@ -164,7 +171,7 @@ export class Batch {
 
 // Fogo: cada chama são dois cartões virados para a câmera, um halo macio e a labareda. A labareda soma cinco línguas que sobem, afinam e se soltam
 export function makeFire(U, scene) {
-  const cap = 28, g = new T.InstancedBufferGeometry(), q = new T.BufferGeometry(); q.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1, -1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]); g.attributes.position = q.attributes.position; const A = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4); g.setAttribute('aF', A);
+  const cap = 48, g = new T.InstancedBufferGeometry(), q = new T.BufferGeometry(); q.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1, -1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]); g.attributes.position = q.attributes.position; const A = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4); g.setAttribute('aF', A);
   const m = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.SrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor, uniforms: { uTime: U.uTime, uNoise: U.uNoise }, // o miolo cobre um pouco o que está atrás: assim o fogo aparece também de dia
 
     vertexShader: `attribute vec4 aF; varying vec3 q; varying float s; void main(){ q=position; s=fract(aF.x*.37+aF.z*.73)*7.; vec3 r=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]), u=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]), p=aF.xyz;
@@ -201,4 +208,19 @@ export function makeIcons(renderer, models, noise, list) {
   rt.scissorTest = false; rt.viewport.set(0, 0, S * N, S * N); renderer.setRenderTarget(rt); const px = new Uint8Array(S * S * N * N * 4); renderer.readRenderTargetPixels(rt, 0, 0, S * N, S * N, px); renderer.setRenderTarget(null); renderer.autoClear = true;
   const c = document.createElement('canvas'); c.width = c.height = S * N; const x2 = c.getContext('2d'), im = x2.createImageData(S * N, S * N); for (let y = 0; y < N; y++) for (let r = 0; r < S; r++) { const a = (y * S + r) * S * N * 4; im.data.set(px.subarray(a, a + S * N * 4), (y * S + S - 1 - r) * S * N * 4); } x2.putImageData(im, 0, 0); rt.dispose(); mat.dispose();
   return { url: c.toDataURL(), pos: id => { const [x, y] = at[id]; return `${x / (N - 1) * 100}% ${y / (N - 1) * 100}%`; } };
+}
+
+// Sopro de dragão: um jato contínuo da boca até o alvo, sempre de frente para a câmera, com turbulência correndo por dentro
+export function makeBreath(U, scene) {
+  const cap = 5, g = new T.InstancedBufferGeometry(), N = 12, p = [], ix = []; for (let i = 0; i <= N; i++) p.push(-1, i / N, 0, 1, i / N, 0); for (let i = 0; i < N; i++) { const a = i * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } g.setIndex(ix); g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
+  const A = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4), B = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4); g.setAttribute('aA', A); g.setAttribute('aB', B); g.instanceCount = 0;
+  const m = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.SrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor, uniforms: { uTime: U.uTime, uNoise: U.uNoise },
+    vertexShader: `uniform float uTime; attribute vec4 aA,aB; varying vec3 q; varying vec2 k; // aA: boca e quanto já saiu; aB: alvo e largura na ponta
+void main(){ float y=position.y*aA.w, L=length(aB.xyz-aA.xyz); vec3 d=(aB.xyz-aA.xyz)/L, p=mix(aA.xyz,aB.xyz,y); p.y-=sin(y*3.14)*L*.035; vec3 s=normalize(cross(d,cameraPosition-p)); float w=aB.w*mix(.10,1.,pow(y,.75)); p+=s*position.x*w; q=vec3(position.x,position.y,y); k=vec2(L,w); gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
+    fragmentShader: `uniform sampler2D uNoise; uniform float uTime; varying vec3 q; varying vec2 k;
+void main(){ float t=uTime, al=q.z*k.x/k.y; vec4 n=texture(uNoise,vec2(q.x*.30,al*.13-t*1.05)), m=texture(uNoise,vec2(q.x*.75+.3,al*.31-t*1.9+n.r*.12));
+  float r=abs(q.x+(n.r-.5)*.5*q.z), b=n.r*.6+m.a*.4, d=1.-r*1.25+(b-.56)*2.6*mix(.35,1.,q.z)-smoothstep(.72,1.,q.y)*(.5+.6*m.r); d=clamp(d*1.25,0.,1.); float hot=smoothstep(.55,1.,d)*mix(1.,.45,q.z);
+  vec3 c=mix(vec3(.85,.10,.01),vec3(2.1,.62,.07),smoothstep(.15,.75,d)); c=mix(c,vec3(3.0,1.9,.62),hot*hot); c*=.45+1.0*m.a; c=mix(c,vec3(.16,.08,.05),smoothstep(.55,.9,q.z)*smoothstep(.5,.15,d)*.7);
+  float a=smoothstep(.0,.35,d); gl_FragColor=vec4(c*a,1.-a*.85); }` })); m.frustumCulled = false; m.renderOrder = 9; m.visible = false; scene.add(m);
+  return { set(list) { const n = Math.min(cap, list.length); for (let i = 0; i < n; i++) { A.array.set(list[i].slice(0, 4), i * 4); B.array.set(list[i].slice(4), i * 4); } A.needsUpdate = B.needsUpdate = true; g.instanceCount = n; m.visible = n > 0; } };
 }

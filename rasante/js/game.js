@@ -6,11 +6,12 @@ import { ITEMS, HAND, MAX, STEPS } from './items.js';
 import { stand, shove, wallHit, ceiling, cave, sitesNear, furnish, forget, roofed } from './places.js';
 import { makeCreatures, KINDS } from './creatures.js';
 import { makeSkills } from './skills.js';
+import { makeRide } from './ride.js';
 
-// Regras do mundo: andar, bater, derrubar, juntar, fazer, construir, comer e dormir. Bichos em creatures.js; frio, pesca, horta e jet-ski em skills.js. Nada aqui desenha.
+// Regras do mundo: andar, bater, derrubar, juntar, fazer, construir, comer e dormir. Bichos em creatures.js; frio, pesca e horta em skills.js; cavalo e carroça em ride.js. Nada aqui desenha.
 export const SLOTS = 24, BAR = 5, EYE = 1.62, MOD = 3, WALL = 2.7, SLAB = 2.85;
 const R = Math.random, HALF = Math.PI / 2;
-const FREE = { bancada: [.66, .88], forno: [.55, 1.25], cama: [.72, .5], fogueira: [0, .3], tocha: [0, .7], bau: [.46, .62], canteiro: [0, .3], jetski: [.8, .7] }; // raio e altura de quem ocupa lugar
+const FREE = { bancada: [.66, .88], forno: [.55, 1.25], cama: [.72, .5], fogueira: [0, .3], tocha: [0, .7], bau: [.46, .62], canteiro: [0, .3], carroca: [.95, 1.05] }, BOX = { bau: 1, carroca: 1 }; // raio e altura de quem ocupa lugar
 const fresh = seed => ({ v: 1, x: 0, z: 0, y: heightAt(0, 0), yaw: -.62, pitch: -.03, hp: 100, food: 82, time: 0, inv: new Array(SLOTS).fill(null), sel: 0, got: {}, made: {}, put: {}, step: 0, slept: 0, snow: 0, home: null, pieces: [], pigs: [], seed, temp: 0, wear: 'normal', seen: {} });
 export const pid = () => Math.random().toString(36).slice(2, 8);
 
@@ -18,7 +19,7 @@ export function makeGame({ audio, parts, terrain, props, ui }) {
   let S = null, t = 0; const near = [], fell = [], drops = [], pigs = [], ray = { k: null }; let floors = new Set();
   const me = { vx: 0, vy: 0, vz: 0, ground: true, swim: false, bob: 0, run: 0, swing: 0, hitAt: 0, cool: 0, shake: 0, hurt: 0, stepK: 0, landY: 0, sleep: 0, dead: 0, speed: 0, crouch: false, low: 0 }; // low: quanto já agachou, de 0 a 1
   const inp = { mx: 0, mz: 0, hit: false, jump: false };
-  const G = { me, inp, pigs, drops, fell, ray, ghost: null, dirty: true, sky: { cloud: 0, rain: 0, wet: 0 }, night: 0, noon: 0, dry: null, told: {}, get S() { return S; }, get t() { return t; }, friends: () => [], owner: () => true, send() {} }; let mobs, sk;
+  const G = { me, inp, pigs, drops, fell, ray, ghost: null, dirty: true, sky: { cloud: 0, rain: 0, wet: 0 }, night: 0, noon: 0, dry: null, told: {}, get S() { return S; }, get t() { return t; }, friends: () => [], owner: () => true, send() {} }; let mobs, sk, rd;
 
   // ---------- mochila
   const held = () => S.inv[S.sel], count = id => S.inv.reduce((n, s) => n + (s && s.id === id ? s.n : 0), 0);
@@ -41,7 +42,7 @@ export function makeGame({ audio, parts, terrain, props, ui }) {
   // toda mudança em peça passa por aqui, para os amigos receberem também
   G.addPiece = (p, quiet) => { p.i ||= pid(); S.pieces.push(p); if (!quiet) G.send('pp', pack(p)); reindex(); return p; };
   G.setPiece = (p, o, quiet) => { Object.assign(p, o); p.bx = null; G.built = true; if (!quiet) G.send('pu', p.i, o); };
-  G.delPiece = (p, quiet) => { const i = S.pieces.indexOf(p); if (i < 0) return; S.pieces.splice(i, 1); if (!quiet) G.send('pr', p.i); if (me.ride === p) me.ride = null; if (G.box === p) ui.bag(false); reindex(); };
+  G.delPiece = (p, quiet) => { const i = S.pieces.indexOf(p); if (i < 0) return; S.pieces.splice(i, 1); if (!quiet) G.send('pr', p.i); if (me.ride?.cart === p) me.ride.cart = null; if (G.box === p) ui.bag(false); reindex(); };
 
   // ---------- chão, paredes e obstáculos
   const local = (p, x, z) => { const c = Math.cos(p.a), s = Math.sin(p.a), dx = x - p.x, dz = z - p.z; return [dx * c - dz * s, dx * s + dz * c]; };
@@ -54,14 +55,14 @@ export function makeGame({ audio, parts, terrain, props, ui }) {
   function support(x, z, y, objs) {
     const cf = cave.floor(x, y, z); let h = cf ?? terra(x, z), m = cf !== null ? 'pedra' : h < -.05 ? 'água' : biome(x, z) > .5 ? 'neve' : 'terra';
     if (cf === null) { const q = stand(x, z, y, h); if (q > h) { h = q; m = 'pedra'; } }
-    for (const p of S.pieces) { if (p === me.ride) continue; const dx = Math.abs(p.x - x), dz = Math.abs(p.z - z); if (dx > 1.7 || dz > 1.7) continue; let q = -1e9; if (p.k === 'piso') { if (dx < 1.55 && dz < 1.55) q = p.y; } else if (p.k === 'telhado') { const [, lz] = local(p, x, z); if (dx < 1.55 && dz < 1.55) q = p.y + 1.55 * (1.5 - lz) / 3 + .1; } else if (FREE[p.k]?.[0] && Math.hypot(dx, dz) < FREE[p.k][0] * .95) q = p.y + FREE[p.k][1]; if (q > h && q <= y + .56) { h = q; m = 'madeira'; } }
+    for (const p of S.pieces) { if (p === me.ride?.cart) continue; const dx = Math.abs(p.x - x), dz = Math.abs(p.z - z); if (dx > 1.7 || dz > 1.7) continue; let q = -1e9; if (p.k === 'piso') { if (dx < 1.55 && dz < 1.55) q = p.y; } else if (p.k === 'telhado') { const [, lz] = local(p, x, z); if (dx < 1.55 && dz < 1.55) q = p.y + 1.55 * (1.5 - lz) / 3 + .1; } else if (FREE[p.k]?.[0] && Math.hypot(dx, dz) < FREE[p.k][0] * .95) q = p.y + FREE[p.k][1]; if (q > h && q <= y + .56) { h = q; m = 'madeira'; } }
     if (objs) for (const o of objs) if (o.t === 'rock' && !isGone(o)) { const r = radius(o), d = Math.hypot(o.x - x, o.z - z); if (d < r) { const q = o.y + tall(o) * Math.sqrt(1 - d * d / r / r * .9); if (q > h && q <= y + .56) { h = q; m = 'pedra'; } } }
     return [h, m];
   }
   function push(b, rad, high, objs) { // empurra um corpo para fora de troncos, pedras e paredes
     shove(b, rad, high); for (const o of objs) { if (isGone(o) || o.sc < .3 || o.t === 'moita' || (o.cave && Math.abs(o.y - b.y) > 2.5) || (!o.cave && b.y < o.y - 4)) continue; const r = radius(o) + rad, dx = b.x - o.x, dz = b.z - o.z, d = Math.hypot(dx, dz); if (d >= r || d < 1e-5) continue; if (o.t === 'rock') { const rr = radius(o); if (b.y >= o.y + tall(o) * Math.sqrt(Math.max(0, 1 - d * d / rr / rr * .9)) - .56) continue; } b.x += dx / d * (r - d); b.z += dz / d * (r - d); b.bump = 1; }
     for (const p of S.pieces) {
-      if (Math.abs(p.x - b.x) > 2.6 || Math.abs(p.z - b.z) > 2.6 || p === me.ride) continue; const f = FREE[p.k];
+      if (Math.abs(p.x - b.x) > 2.6 || Math.abs(p.z - b.z) > 2.6 || p === me.ride?.cart) continue; const f = FREE[p.k];
       if (f) { if (!f[0] || b.y >= p.y + f[1] - .3 || b.y + high < p.y) continue; const dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz), r = f[0] + rad; if (d < r && d > 1e-5) { b.x += dx / d * (r - d); b.z += dz / d * (r - d); b.bump = 1; } continue; }
       if (p.k === 'telhado') continue; for (const q of boxes(p)) { if (b.y >= q[4] - .12 || b.y + high <= q[1] || (p.k === 'piso' && b.y >= q[4] - .56)) continue; const cx = clamp(b.x, q[0], q[3]), cz = clamp(b.z, q[2], q[5]), dx = b.x - cx, dz = b.z - cz, d = Math.hypot(dx, dz); if (d >= rad) continue; b.bump = 1; if (d > 1e-5) { b.x += dx / d * (rad - d); b.z += dz / d * (rad - d); } else { const e = [b.x - q[0], q[3] - b.x, b.z - q[2], q[5] - b.z], i = e.indexOf(Math.min(...e)); if (i === 0) b.x = q[0] - rad; else if (i === 1) b.x = q[3] + rad; else if (i === 2) b.z = q[2] - rad; else b.z = q[5] + rad; } }
     }
@@ -101,7 +102,7 @@ export function makeGame({ audio, parts, terrain, props, ui }) {
   const NAME = { tree: 'Árvore (madeira)', mata: 'Árvore (madeira)', palm: 'Buriti (madeira)', pine: 'Pinheiro (madeira)', cactus: 'Cacto (fibra)', moita: 'Moita (fibra)', rock: 'Pedra', cristal: 'Cristal' };
   G.label = () => { // nome e quanto falta para quebrar
     const o = ray.ref; if (ray.k === 'obj') { if (o.born !== undefined && o.sc < .5) return ['Muda crescendo', null]; const m = HP[o.t](o); return [o.ore === 2 ? 'Pedra com carvão' : o.ore === 3 ? 'Pedra com ferro' : NAME[o.t], o.hit ? 1 - o.hit / m : null]; }
-    if (ray.k === 'pig') return [KINDS[o.k].name, o.hp < KINDS[o.k].hp ? Math.max(0, o.hp / KINDS[o.k].hp) : null]; if (ray.k === 'piece') return [o.crop ? `${ITEMS[o.crop].name}${o.g < 1 ? ', ' + Math.floor(o.g * 100) + '%' : ''}` :ITEMS[o.k].name, o.hit ? 1 - o.hit / 6 : null]; return null;
+    if (ray.k === 'pig') return [o.k === 'cavalo' ? (o.tame ? 'Seu cavalo' : 'Cavalo selvagem') : KINDS[o.k].name, o.hp < KINDS[o.k].hp ? Math.max(0, o.hp / KINDS[o.k].hp) : null]; if (ray.k === 'piece') return [o.crop ? `${ITEMS[o.crop].name}${o.g < 1 ? ', ' + Math.floor(o.g * 100) + '%' : ''}` :ITEMS[o.k].name, o.hit ? 1 - o.hit / 6 : null]; return null;
   };
 
   // ---------- pancada
@@ -161,7 +162,7 @@ export function makeGame({ audio, parts, terrain, props, ui }) {
 
   // ---------- bichos (creatures.js)
   const newPig = (x, z, home, k) => mobs.spawn(x, z, home, k);
-  const hitPig = (p, d) => { if (G.owner()) mobs.strike(p, d, S, { me: 1 }); else { p.hurt = 1; audio.flesh(); puff(6, p.x, p.y + .6, p.z, [.5, .3, .22], .7); G.send('ht', p.id, d); } };
+  const hitPig = (p, d) => { if (p.tame) { rd.neigh(.3); ui.say('Este cavalo é seu amigo'); return; } if (G.owner()) mobs.strike(p, d, S, { me: 1 }); else { p.hurt = 1; audio.flesh(); puff(6, p.x, p.y + .6, p.z, [.5, .3, .22], .7); G.send('ht', p.id, d); } };
 
   // ---------- construir
   const at = (k, x, y, z) => S.pieces.find(p => p.k === k && Math.abs(p.x - x) < .3 && Math.abs(p.z - z) < .3 && Math.abs(p.y - y) < .6);
@@ -173,7 +174,7 @@ export function makeGame({ audio, parts, terrain, props, ui }) {
     if (it.put === 'livre') {
       const a = Math.atan2(-f[0], -f[1]) + Math.PI; if (k === 'tocha' && ray.k === 'piece' && ITEMS[ray.ref.k].put === 'muro' && ray.t < 4.5) { const along = Math.abs(Math.cos(ray.ref.a)) > .5, n = along ? [0, S.z > ray.ref.z ? 1 : -1] : [S.x > ray.ref.x ? 1 : -1, 0]; return { k, x: along ? ray.x : ray.ref.x + n[0] * .13, y: ray.y - .35, z: along ? ray.ref.z + n[1] * .13 : ray.z, a: Math.atan2(n[0], n[1]), w: 1, ok: true }; }
       const q = Math.min(ray.k ? ray.t * Math.hypot(d[0], d[2]) : 3, 4), x = S.x + f[0] * Math.max(q, 1.2), z = S.z + f[1] * Math.max(q, 1.2), y = support(x, z, Math.max(S.y, ray.k ? ray.y : S.y) + .2)[0], r = FREE[k][0] || .2, flat = Math.max(...[[r, 0], [-r, 0], [0, r], [0, -r]].map(([p, o]) => Math.abs(support(x + p, z + o, y + .3)[0] - y)));
-      const hit = around(x, z, 3, near).some(o => !isGone(o) && Math.abs(o.y - y) < 3 && Math.hypot(o.x - x, o.z - z) < radius(o) + r) || S.pieces.some(p => FREE[p.k] && Math.hypot(p.x - x, p.z - z) < FREE[p.k][0] + r && Math.abs(p.y - y) < 1.2); if (k === 'jetski') return { k, x, y: Math.max(y, 0), z, a: S.yaw, ok: !hit && !cave.open(S.x, S.y + 1, S.z), why: hit ? 'Não cabe aqui' : 'O jet-ski não cabe na mina' }; return { k, x, y, z, a, ok: !hit && flat < .7 && y > -.02, why: hit ? 'Não cabe aqui' : 'Procure um lugar mais plano' };
+      const hit = around(x, z, 3, near).some(o => !isGone(o) && Math.abs(o.y - y) < 3 && Math.hypot(o.x - x, o.z - z) < radius(o) + r) || S.pieces.some(p => FREE[p.k] && Math.hypot(p.x - x, p.z - z) < FREE[p.k][0] + r && Math.abs(p.y - y) < 1.2); if (k === 'carroca') { const out = cave.open(S.x, S.y + 1, S.z); return { k, x, y, z, a: S.yaw, ok: !hit && !out && flat < .8 && y > -.02, why: hit ? 'Não cabe aqui' : out ? 'A carroça não cabe na mina' : 'Procure um lugar mais plano' }; } return { k, x, y, z, a, ok: !hit && flat < .7 && y > -.02, why: hit ? 'Não cabe aqui' : 'Procure um lugar mais plano' };
     }
     if (cave.open(S.x, S.y + 1, S.z)) return { k, x: S.x + f[0] * 2, y: S.y, z: S.z + f[1] * 2, a: 0, ok: false, why: 'Dentro da mina não dá para construir' };
     // peças de casa encaixam numa grade de 3 m
@@ -201,11 +202,11 @@ export function makeGame({ audio, parts, terrain, props, ui }) {
     const g = aim(); if (!g) return; if (!g.ok) { ui.say(g.why || 'Não dá para colocar aqui'); audio.no(); return; }
     if (g.plain === 'terra') { if (dig(g.x, g.z, .4) < .05) { ui.say('Alto demais para aterrar'); return; } G.send('dg', +g.x.toFixed(2), +g.z.toFixed(2), .4); terrain.touch(g.x, g.z, 2); props.clearGrass(); audio.dirt(); dust(4, g.x, g.y + .2, g.z, EARTH); }
     else if (g.plain === 'muda') { const o = plant(biome(g.x, g.z) > .4 ? 'pine' : 'tree', g.x, g.z, S.time); G.send('pl', { ...o, x: +o.x.toFixed(2), z: +o.z.toFixed(2) }); audio.dirt(); ui.say('Em uns minutos vira árvore'); }
-    else { const p = { k: g.k, x: g.x, y: g.y, z: g.z, a: g.a }; if (g.w) p.w = 1; if (g.k === 'bau') p.inv = new Array(24).fill(null); G.addPiece(p); S.put[g.k] = (S.put[g.k] || 0) + 1; audio.place(); dust(4, g.x, g.y + .1, g.z, ground(g.x, g.z), .3); }
+    else { const p = { k: g.k, x: g.x, y: g.y, z: g.z, a: g.a }; if (g.w) p.w = 1; if (BOX[g.k]) p.inv = new Array(24).fill(null); G.addPiece(p); S.put[g.k] = (S.put[g.k] || 0) + 1; audio.place(); dust(4, g.x, g.y + .1, g.z, ground(g.x, g.z), .3); }
     spend(); G.inv = 1; G.dirty = true;
   }
   // o que o botão Usar faz agora
-  G.action = () => { const s = held(), it = s && ITEMS[s.id], p = ray.k === 'piece' && ray.t < 3.8 ? ray.ref : null, x = sk.act(p, s); if (x) return x[0]; if (p?.k === 'porta') return p.open ? 'Fechar' : 'Abrir'; if (p?.k === 'cama') return 'Dormir'; if (p && (p.k === 'bancada' || p.k === 'forno' || p.k === 'fogueira') && !(it?.put && it.put !== 'livre')) return 'Usar'; if (it?.put) return it.put === 'muda' ? 'Plantar' : 'Colocar'; if (it?.food) return 'Comer'; return null; };
+  G.action = () => { const s = held(), it = s && ITEMS[s.id], p = ray.k === 'piece' && ray.t < 3.8 ? ray.ref : null, x = rd.act(p, s) || sk.act(p, s); if (x) return x[0]; if (p?.k === 'porta') return p.open ? 'Fechar' : 'Abrir'; if (p?.k === 'cama') return 'Dormir'; if (p && (p.k === 'bancada' || p.k === 'forno' || p.k === 'fogueira') && !(it?.put && it.put !== 'livre')) return 'Usar'; if (it?.put) return it.put === 'muda' ? 'Plantar' : 'Colocar'; if (it?.food) return 'Comer'; return null; };
   // ---------- remover: tudo o que a pessoa pôs no mundo volta para a mochila com um toque, inteiro
   const keep = (id, n, d, x, y, z) => { const left = give(id, n, d); if (left < n) ui.got(id, n - left); if (left) drops.push({ id, n: left, ...(d !== undefined ? { d } : {}), x, y, z, vx: (R() - .5) * 2, vy: 2, vz: (R() - .5) * 2, a: R() * 6, t: 0 }); };
   G.removable = () => { if (me.ride || me.dead || me.sleep || ray.t > 4.2) return null; if (ray.k === 'piece') return ray.ref; return ray.k === 'obj' && ray.ref.born !== undefined && ray.ref.sc < .5 ? ray.ref : null; };
@@ -221,17 +222,17 @@ export function makeGame({ audio, parts, terrain, props, ui }) {
     const k = STEPS[S.step]?.[2]; goal = null; if (!k) return; let bd = 1e9; const near1 = (x, z) => { const d = Math.hypot(x - S.x, z - S.z); if (d < bd) { bd = d; goal = [x, z]; } };
     if (SEEK[k]) { for (const o of around(S.x, S.z, 40)) if (!isGone(o) && SEEK[k](o)) near1(o.x, o.z); } else if (KINDS[k]) { for (const p of pigs) if (p.k === k && !p.dead) near1(p.x, p.z); } else if (k === 'neve') { const d = Math.hypot(S.x, S.z) || 1; goal = [S.x + S.x / d * 99, S.z + (S.z || 1) / d * 99]; } else for (const s of W.sites(S.x, S.z, 700)) if (s.t === k) near1(s.x, s.z);
   }
-  G.marks = () => { const L = [], add = (c, x, z) => { if (Math.hypot(x - S.x, z - S.z) > 3) L.push([c, Math.atan2(x - S.x, S.z - z)]); }; for (const s of sitesNear(S.x, S.z)) add('place', s.x, s.z); if (S.home) add('home', ...S.home); for (const f of G.friends()) add('pal', f.x, f.z); if (goal) add('goal', ...goal); return L; };
+  G.marks = () => { const L = [], add = (c, x, z) => { if (Math.hypot(x - S.x, z - S.z) > 3) L.push([c, Math.atan2(x - S.x, S.z - z)]); }; for (const s of sitesNear(S.x, S.z)) add('place', s.x, s.z); if (S.home) add('home', ...S.home); for (const f of G.friends()) add('pal', f.x, f.z); if (goal) add('goal', ...goal); for (const p of pigs) { if (p.dead) continue; if (p.tame && !me.ride) add('horse', p.x, p.z); else if (p.k === 'dragao' ? p.mode !== 'ninho' && Math.hypot(p.x - S.x, p.z - S.z) < 260 : KINDS[p.k].day && p.st === 'caça' && Math.hypot(p.x - S.x, p.z - S.z) < 60) add('foe', p.x, p.z); } return L; };
   G.now = () => Date.now(); // os testes trocam esta função para ver outras horas
   G.act = () => {
-    if (me.dead || me.sleep) return; const a = G.action(), p = ray.ref; if (!a) return; const x = sk.act(ray.k === 'piece' && ray.t < 3.8 ? p : null, held()); if (x) return x[1]();
+    if (me.dead || me.sleep) return; const a = G.action(), p = ray.ref; if (!a) return; const q = ray.k === 'piece' && ray.t < 3.8 ? p : null, x = rd.act(q, held()) || sk.act(q, held()); if (x) return x[1]();
     if (a === 'Abrir' || a === 'Fechar') { G.setPiece(p, { open: !p.open }); audio.hit(600, 300, .2, .3, 2); } else if (a === 'Usar') ui.bag();
     else if (a === 'Dormir') { if (pigs.some(q => KINDS[q.k].foe && !q.dead && Math.hypot(q.x - S.x, q.z - S.z) < 16)) return ui.say('Tem perigo por perto: não dá para dormir'); S.home = [p.x + Math.cos(p.a) * 1.2, p.z - Math.sin(p.a) * 1.2]; me.sleep = 1e-4; }
     else if (a === 'Comer') { if (S.food > 97) return ui.say('Você está sem fome'); const it = ITEMS[held().id]; S.food = Math.min(100, S.food + it.food); S.hp = Math.min(100, S.hp + it.food * .15); spend(); audio.eat(); me.eat = .5; G.inv = 1; } else place();
   };
 
   // ---------- a pessoa
-  function hurt(n, why) { if (me.dead || me.sleep) return; S.hp -= n; me.hurt = 1; audio.hurt(); navigator.vibrate?.(50); if (S.hp <= 0) { S.hp = 0; me.dead = 1e-4; if (me.ride) sk.leave(); me.line = null; ui.say(why || 'Você desmaiou', 3); } }
+  function hurt(n, why) { if (me.dead || me.sleep) return; S.hp -= n; me.hurt = 1; audio.hurt(); navigator.vibrate?.(50); if (S.hp <= 0) { S.hp = 0; me.dead = 1e-4; if (me.ride) rd.leave(); me.line = null; ui.say(why || 'Você desmaiou', 3); } }
   function walk(dt) {
     let mx = inp.mx, mz = inp.mz; const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; } const run = l > .92 && mz > .4 && S.food > 6 && !me.crouch, sp = me.swim ? 2.5 : me.crouch ? 1.9 : run ? 6.6 : 4.1; me.run += ((run && !me.swim ? 1 : 0) - me.run) * (1 - Math.exp(-6 * dt));
     const s = Math.sin(S.yaw), c = Math.cos(S.yaw), wx = (mx * c - mz * s) * sp, wz = (-mx * s - mz * c) * sp, k = 1 - Math.exp(-(me.ground ? 11 : me.swim ? 4 : 2.2) * dt); me.vx += (wx - me.vx) * k; me.vz += (wz - me.vz) * k;
@@ -265,21 +266,21 @@ export function makeGame({ audio, parts, terrain, props, ui }) {
   const pack = p => ({ k: p.k, i: p.i, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), a: +p.a.toFixed(3), ...(p.w ? { w: 1 } : {}), ...(p.open ? { open: true } : {}), ...(p.crop ? { crop: p.crop, g: +p.g.toFixed(3) } : {}), ...(p.inv ? { inv: p.inv } : {}) }); G.pack = pack;
   G.step = (dt, live) => {
     t += dt; S.time += dt; me.cool -= dt; me.shake = Math.max(0, me.shake - dt * 1.4); me.hurt = Math.max(0, me.hurt - dt * 1.6); me.eat = Math.max(0, (me.eat || 0) - dt); if (me.swim || me.ride) me.crouch = false; me.low += ((me.crouch ? 1 : 0) - me.low) * (1 - Math.exp(-11 * dt)); const h = props.uHit.value; if (h.z > 0) h.z = Math.max(0, h.z - dt * 3.2);
-    if (live && !me.dead && !me.sleep) { me.ride ? sk.ride(dt) : walk(dt); if (inp.hit && !me.ride && !me.line && me.cool <= 0) { me.cool = .5; me.swing = 1e-4; me.hitAt = .19; audio.whoosh(); } }
+    if (live && !me.dead && !me.sleep) { me.ride ? rd.step(dt) : walk(dt); if (inp.hit && !me.ride && !me.line && me.cool <= 0) { me.cool = .5; me.swing = 1e-4; me.hitAt = .19; audio.whoosh(); } }
     if (me.swing) { if (me.stop > 0) me.stop -= dt; else me.swing += dt; if (me.hitAt && me.swing >= me.hitAt) { me.hitAt = 0; if (live) strike(); } if (me.swing > .46) me.swing = 0; } // me.stop: a lâmina trava um instante no alvo
     if (live) { body(dt); if (!me.dead && !me.sleep) { sk.climate(dt); sk.angle(dt); } if (!S.snow && biome(S.x, S.z) > .5) { S.snow = 1; ui.say('Você chegou na neve'); } while (S.step < STEPS.length && STEPS[S.step][1](S)) { S.step++; audio.done(); } }
     falling(dt); loose(dt); flying(dt); props.cuts.step(dt); mobs.step(dt, G.night); if ((gr -= dt) < 0) { gr = .5; slow(); if (grow(S.time)) G.dirty = true; for (const p of S.pieces) if (p.hit && t - p.hitT > 5) p.hit = 0; }
   };
-  G.gone = isGone; G.drop = drop; G.wear = wear; mobs = makeCreatures({ G, audio, parts, support, push, drop, hurt, puff, dust }); sk = makeSkills({ G, me, inp, audio, ui, parts, support, push, drop, hurt, puff, wear }); G.mobs = mobs; G.sk = sk;
+  G.gone = isGone; G.drop = drop; G.wear = wear; mobs = makeCreatures({ G, audio, parts, support, push, drop, hurt, puff, dust, ui }); G.around = around; sk = makeSkills({ G, me, audio, ui, parts, drop, hurt, puff, wear }); rd = makeRide({ G, me, inp, audio, ui, parts, support, push }); G.mobs = mobs; G.sk = sk; G.rd = rd; G.alt = () => (me.dead || me.sleep ? null : rd.alt());
   G.look = look; G.aim = aim; G.support = support; G.newPig = newPig; G.dirv = dirv; G.reindex = reindex; G.hurt = hurt; G.broke = broke;
   // ---------- guardar e abrir
   G.open = w => {
-    const seed = w?.world?.seed ?? (R() * 1e6 | 0), old = w && w.world && w.world.start === undefined; const was = W.load(w?.world || { seed }, w?.pieces || [], w?.seen || {}); forget(); S = w ? { ...fresh(seed), ...w } : fresh(seed); delete S.world; S.seen = { ...S.seen }; for (const k of was) delete S.seen[k]; S.pieces = S.pieces.filter(p => ITEMS[p.k]); S.inv = S.inv.map(s => (s && ITEMS[s.id] ? s : null)); if (S.sel >= BAR) S.sel = 0;
-    for (const p of S.pieces) { delete p.bx; p.i ||= pid(); if (p.k === 'bau') p.inv ||= new Array(24).fill(null); if (p.crop) p.g ??= 0; } if (was.length) for (const p of S.pieces) for (const f of W.plains()) if (Math.hypot(p.x - f.x, p.z - f.z) < 30 && !p.w) p.y = heightAt(p.x, p.z); // o castelo pequeno deu lugar ao gigante: o que estava nele desce para o chão
+    const seed = w?.world?.seed ?? (R() * 1e6 | 0), old = w && w.world && w.world.start === undefined; const was = W.load(w?.world || { seed }, w?.pieces || [], w?.seen || {}), swap = L => { for (const o of L || []) if (o) { if (o.k === 'jetski') o.k = 'carroca'; if (o.id === 'jetski') o.id = 'carroca'; if (o.inv) swap(o.inv); } }; if (w) { swap(w.pieces); swap(w.inv); swap(w.loose); } forget(); S = w ? { ...fresh(seed), ...w } : fresh(seed); delete S.world; S.seen = { ...S.seen }; for (const k of was) delete S.seen[k]; S.pieces = S.pieces.filter(p => ITEMS[p.k]); S.inv = S.inv.map(s => (s && ITEMS[s.id] ? s : null)); if (S.sel >= BAR) S.sel = 0;
+    for (const p of S.pieces) { delete p.bx; p.i ||= pid(); if (BOX[p.k]) p.inv ||= new Array(24).fill(null); if (p.crop) p.g ??= 0; } if (was.length) for (const p of S.pieces) for (const f of W.plains()) if (Math.hypot(p.x - f.x, p.z - f.z) < 30 && !p.w) p.y = heightAt(p.x, p.z); // o castelo pequeno deu lugar ao gigante: o que estava nele desce para o chão
     if ((old || was.length) && S.y > -5) S.y = Math.max(S.y, heightAt(S.x, S.z)); // mundo antigo: o chão perto dos lugares novos mudou de altura
-    pigs.length = drops.length = fell.length = bits.length = 0; for (const [x, z, k] of S.pigs) pigs.push(newPig(x, z, true, KINDS[k] ? k : 'porco')); for (const d of S.loose || []) if (ITEMS[d.id]) drops.push({ ...d, vx: 0, vy: 0, vz: 0, a: 0, t: 1 }); if (!w) for (const [x, z, k] of [[7, -19], [9.5, -21], [-13, -15], [-11, 9, 'galinha'], [-12.4, 10.5, 'galinha'], [-10, 11, 'galinha']]) pigs.push(newPig(x, z, false, k));
+    pigs.length = drops.length = fell.length = bits.length = 0; for (const [x, z, k, m] of S.pigs) { const p = newPig(x, z, true, KINDS[k] ? k : 'porco'); if (m && k === 'cavalo') p.tame = 1; pigs.push(p); } for (const d of S.loose || []) if (ITEMS[d.id]) drops.push({ ...d, vx: 0, vy: 0, vz: 0, a: 0, t: 1 }); if (!w) for (const [x, z, k] of [[7, -19], [9.5, -21], [-13, -15], [-11, 9, 'galinha'], [-12.4, 10.5, 'galinha'], [-10, 11, 'galinha'], [17, 21, 'cavalo'], [20, 23.5, 'cavalo']]) pigs.push(newPig(x, z, false, k));
     Object.assign(me, { vx: 0, vy: 0, vz: 0, swing: 0, dead: 0, sleep: 0, shake: 0, hurt: 0, lift: 0, ride: null, line: null }); G.told = {}; G.box = null; mobs.reset(); props.reset(); reindex(); terrain.reset(); slow(); G.inv = G.warp = 1;
   };
-  G.save = () => ({ ...S, x: +S.x.toFixed(2), y: +S.y.toFixed(2), z: +S.z.toFixed(2), temp: +S.temp.toFixed(2), pieces: S.pieces.map(pack), pigs: pigs.filter(p => p.home && !p.dead).map(p => [+p.x.toFixed(1), +p.z.toFixed(1), p.k]), loose: drops.slice(-60).map(d => ({ id: d.id, n: d.n, ...(d.d !== undefined ? { d: d.d } : {}), x: +d.x.toFixed(1), y: +d.y.toFixed(1), z: +d.z.toFixed(1) })), world: W.dump() });
+  G.save = () => ({ ...S, x: +S.x.toFixed(2), y: +S.y.toFixed(2), z: +S.z.toFixed(2), temp: +S.temp.toFixed(2), pieces: S.pieces.map(pack), pigs: [...pigs.filter(p => p.home && !p.dead).map(p => [+p.x.toFixed(1), +p.z.toFixed(1), p.k, ...(p.tame ? [1] : [])]), ...(me.ride && G.owner() ? [[+me.ride.x.toFixed(1), +me.ride.z.toFixed(1), 'cavalo', 1]] : [])], loose: drops.slice(-60).map(d => ({ id: d.id, n: d.n, ...(d.d !== undefined ? { d: d.d } : {}), x: +d.x.toFixed(1), y: +d.y.toFixed(1), z: +d.z.toFixed(1) })), world: W.dump() });
   return G;
 }
