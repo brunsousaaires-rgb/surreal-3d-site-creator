@@ -51,7 +51,8 @@ const tool = {
 export function buildTools() { const g = {}; for (const k in tool) for (let i = 0; i < 3; i++) g[k + (i + 1)] = tool[k](i); return g; }
 
 // ---------- mão direita fechada no cabo (origem = palma, cabo em y) e manga com dobras
-export function buildHand() {
+// style: normal (camisa), quente (casaco de couro com pelo) ou leve (braço nu)
+export function buildHand(style = 'normal') {
   const FY = [.036, .0125, -.011, -.0335], fr = [.0112, .0118, .0112, .0096], bones = FY.map((y, i) => { const s = [1, 1.05, 1.02, .93][i], r = fr[i]; return { r, p: [[.043 * s, y, .024], [.0365 * s, y - .001, -.012], [.007, y - .003, -.0335 * s], [-.0265, y - .004, -.0165], [-.0265, y - .004, -.0005]] }; });
   const wr = [.02, -.036, .093], el = [.052, -.17, .36], TH = [[.012, -.012, .066], [-.013, .024, .044], [-.0315, .0385, .012], [-.0265, .0425, -.0165]];
   const f = (x, y, z) => {
@@ -64,10 +65,12 @@ export function buildHand() {
   const knuck = [...bones.flatMap(b => [b.p[0], b.p[1], b.p[2]]), TH[1], TH[2]];
   return make(S => {
     S.add(skin(f, [-.052, -.115, -.05], [.075, .064, .185], .0047, { occ: (x, y, z) => Math.hypot(x, z) - .017, reach: .015 }), { color: 0xa8714f, ro: .55, kind: 5, paint: (x, y, z) => { let k = 0, n = 0; for (const p of knuck) k = Math.max(k, 1 - Math.hypot(x - p[0], y - p[1], z - p[2]) / .019); for (const p of nails) n = Math.max(n, sstep(p[3] * 1.05, p[3] * .8, Math.hypot(x - p[0], (y - p[1]) * 1.05, z - p[2]))); return n > .5 ? { color: 0xd3a088, ro: .28, kind: 0 } : { color: k > .15 ? 0xa5674a : 0xa8714f, tint: 1 - .12 * noise3(x * 70, y * 70, z * 70) }; } });
+    if (style === 'leve') { S.add(sweep(t => [mix(wr[0] + .012, .128, t), mix(wr[1] - .05, -.46, t), mix(.165, .98, t)], (t, a) => mix(.0325, .07, Math.pow(t, .7)) * (1 + .04 * Math.sin(a * 2 + t * 4)) * (1 + .12 * Math.exp(-Math.pow((t - .3) / .16, 2))), 40, 24, { flip: [1, 0, 0] }), { color: 0xa8714f, ro: .55, kind: 5, paint: (x, y, z) => ({ tint: 1 - .12 * noise3(x * 70, y * 70, z * 70) }) }); return; }
+    const warm = style === 'quente', fat = warm ? 1.2 : 1; if (warm) S.add(sweep(t => [.0215 + .006 * t, -.0475 - .016 * t, .098 + t * .05], (t, a) => (.062 + .010 * Math.sin(t * 3.14)) * (1 + .12 * noise3(Math.cos(a) * 9, t * 9, Math.sin(a) * 9)), 14, 44, { round: true, flip: [1, 0, 0] }), { color: 0xd9c7a4, ro: .95, kind: 6, paint: (x, y, z) => ({ tint: .62 + .6 * noise3(x * 160, y * 160, z * 90) }) });
     // manga: tecido grosso, com barra virada no punho e dobras que se acumulam perto dela
     const A = [.0215, -.0475, .112], B = [.128, -.46, .98], R = rng(9), folds = [...Array(17)].map((_, i) => ({ t: .03 + Math.pow(i / 17, 1.35) * .8 + R() * .012, a: R() * 6.28, w: .008 + i * .0012, h: .0085 + R() * .006, b: .012 + R() * .02 }));
     const relief = (t, a) => { let s = 0; for (const f of folds) { const q = (t - f.t - f.b * Math.cos(a - f.a)) / f.w; if (q * q < 9) s += f.h * Math.exp(-q * q) * (.45 + .55 * Math.cos(a - f.a - .6)); } return s + .003 * Math.sin(a * 3 + t * 30); };
-    S.add(sweep(t => [mix(A[0], B[0], t), mix(A[1], B[1], t) - Math.sin(t * 3) * .012, mix(A[2], B[2], t)], (t, a) => mix(.0385, .088, Math.pow(t, .8)) + (t < .034 ? .0046 * Math.sqrt(Math.max(0, 1 - Math.pow((t - .017) / .0172, 2))) + .0015 : relief(t, a)), 110, 30, { flip: [1, 0, 0] }), { color: 0xa24a2a, ro: .92, kind: 6, paint: (x, y, z, nx, ny, nz, i) => { const row = i / 31 | 0, t = row / 110, a = (i % 31) / 30 * 6.2832; return { ao: t < .034 ? .9 : clamp01(.42 + relief(t, a) * 58) * mix(.75, 1, sstep(.034, .06, t)), tint: t < .034 ? .82 : 1 }; } });
+    S.add(sweep(t => [mix(A[0], B[0], t), mix(A[1], B[1], t) - Math.sin(t * 3) * .012, mix(A[2], B[2], t)], (t, a) => fat * mix(.0385, .088, Math.pow(t, .8)) + (t < .034 ? .0046 * Math.sqrt(Math.max(0, 1 - Math.pow((t - .017) / .0172, 2))) + .0015 : relief(t, a)), 110, 30, { flip: [1, 0, 0] }), { color: warm ? 0x6b4226 : 0xa24a2a, ro: warm ? .7 : .92, kind: warm ? 7 : 6, paint: (x, y, z, nx, ny, nz, i) => { const row = i / 31 | 0, t = row / 110, a = (i % 31) / 30 * 6.2832; return { ao: t < .034 ? .9 : clamp01(.42 + relief(t, a) * 58) * mix(.75, 1, sstep(.034, .06, t)), tint: t < .034 ? .82 : 1 }; } });
     S.add(sweep(t => [mix(A[0], A[0] - .002, t), mix(A[1], A[1] - .004, t), A[2] + t * .014], t => mix(.0385, .03, t), 3, 24, { flip: [1, 0, 0] }), { color: 0x4a1f12, ro: .95, kind: 6, ao: .35 }); // boca da manga
   });
 }

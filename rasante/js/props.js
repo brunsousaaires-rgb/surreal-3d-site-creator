@@ -42,7 +42,7 @@ void main(){
     float g=smoothstep(.35,1.2,h); a*=.62+.95*g; a=mix(a,a*vec3(.82,.95,1.12)+.012,n.r*.7); ao*=.62+.42*g; ro=1.-.18*g; float mo=smoothstep(.55,.75,n.a*.5+n.r*.5+(1.-smoothstep(0.,1.3,vO.y))*.22)*(1.-bio); a=mix(a,vec3(.095,.125,.035)*(.6+g),mo*.4); // musgo no pé
   } else if(vT.x<-.7) a*=.8+.4*n2.a; else { a*=.7+.5*n2.a+.2*n.r; float sp=step(.86,fract(vT.y*9.))*smoothstep(.72,.95,vM.y); a=mix(a,vec3(.72,.66,.48),sp*smoothstep(26.,6.,distance(cameraPosition,vP))*.6); } // topo cortado; cacto com espinhos nas quinas
   #endif
-  float sn=smoothstep(.0,.35,bio*1.7-.35+(n.r-.5)*.6)*smoothstep(card?.35:.28,card?.75:.72,N.y+(n2.r-.5)*(card?.9:.5)+(var-.5)*.2);
+  float sn=(1.-cavern(vP))*smoothstep(.0,.35,bio*1.7-.35+(n.r-.5)*.6)*smoothstep(card?.35:.28,card?.75:.72,N.y+(n2.r-.5)*(card?.9:.5)+(var-.5)*.2);
   if(card&&vT.x<.334) sn*=smoothstep(.1,.5,vT.y+.12);
   a=mix(a,vec3(.84,.88,.95),sn*.92); ro=mix(ro,.75,sn); me*=1.-sn;
   a=mix(vec3(.80,.80,.79),a,uFx[0]);
@@ -94,22 +94,24 @@ void main(){ float r=aP.w*6.283, c=cos(r), s=sin(r), h=aH.x; mat2 R=mat2(c,s,-s,
     quality(q) { dens = q.dens; uGR.value = q.grass; tiles.clear(); },
     clearGrass() { tiles.clear(); }, hide(o) { hidden.add(o); }, reset() { tiles.clear(); hidden = new Set(); },
     // refaz as listas quando a pessoa anda ou vira; fora do campo de visão nada é enviado, menos quem faz sombra
-    fill(x, z, dx, dz, renderer, blocked) {
+    // extra: pedras de dentro da mina; deep: lá no fundo, o que está do lado de fora nem é montado
+    fill(x, z, dx, dz, renderer, blocked, extra = [], deep = false) {
       for (const k in kinds) if (k[0] !== 'd') kinds[k].n = 0; let na = 0; U.uAoWin.value.set(x + dx * 60, z + dz * 60, 200, 200); const ax = x + dx * 60, az = z + dz * 60, cos = .42, fx = x + dx * 26, fz = z + dz * 26;
       const near = [], one = o => {
         const ox = o.x - x, oz = o.z - z, d = Math.hypot(ox, oz); if (d > FAR || hidden.has(o)) return; const cut = isGone(o), f = ox * dx + oz * dz, seen = d < 9 || f > d * cos, tr = o.t === 'tree' || o.t === 'pine';
         if (cut) { if (tr && seen && d < 70) push(kinds.stump, { ...o, sy: 1, y: o.y + .04 }); return; }
         if (seen) near.push([d, kinds[tr ? (d < 26 ? o.t : d < 85 ? o.t + 'M' : o.t === 'tree' && d > 165 ? 'treeX' : o.t + 'F') : d < 30 ? o.t : o.t === 'rock' && d > 80 ? 'rockX' : o.t + 'F'], o]);
-        if (Math.hypot(o.x - fx, o.z - fz) < 62) push(kinds['s_' + o.t], o);
+        if (o.cave) return; if (Math.hypot(o.x - fx, o.z - fz) < 62) push(kinds['s_' + o.t], o);
         if (na < aoCap && Math.abs(o.x - ax) < 108 && Math.abs(o.z - az) < 108) aoA.array.set([o.x - ax, o.z - az, (tr ? 3.1 : o.t === 'rock' ? 1.9 : 1) * o.sc * 1.2, .85], na++ * 4);
       };
       const R = Math.ceil(FAR / CELL), cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
-      for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) { const mx = (cx + a + .5) * CELL - x, mz = (cz + b + .5) * CELL - z, d = Math.hypot(mx, mz); if (d > FAR + 23) continue; if (d > 110 && mx * dx + mz * dz < d * cos - 24) continue; for (const o of cell(cx + a, cz + b)) one(o); }
-      for (const o of planted()) one(o);
+      for (const o of extra) if (o.t === 'rock') one(o);
+      if (!deep) for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) { const mx = (cx + a + .5) * CELL - x, mz = (cz + b + .5) * CELL - z, d = Math.hypot(mx, mz); if (d > FAR + 23) continue; if (d > 110 && mx * dx + mz * dz < d * cos - 24) continue; for (const o of cell(cx + a, cz + b)) one(o); }
+      if (!deep) for (const o of planted()) one(o);
       near.sort((p, q) => p[0] - q[0]); for (const [, K, o] of near) push(K, o);
       for (const k in kinds) if (k[0] !== 'd') send(kinds[k]);
       for (const k in GK) GK[k].n = 0; const gr = uGR.value;
-      for (let a = Math.floor((x - gr) / TS); a <= Math.floor((x + gr) / TS); a++) for (let b = Math.floor((z - gr) / TS); b <= Math.floor((z + gr) / TS); b++) { const L = tile(a, b, blocked), m = Math.round(L.length * dens); for (let i = 0; i < m; i++) { const t = L[i], ox = t[0] - x, oz = t[2] - z, d = Math.hypot(ox, oz); if (d > gr || (d > 4 && ox * dx + oz * dz < d * cos - .5)) continue; const K = t[7] ? GK.mato : d < 9 && GK.perto.n < GK.perto.cap ? GK.perto : GK.longe; if (K.n >= K.cap) continue; K.A.array.set([t[0], t[1], t[2], t[3]], K.n * 4); K.B.array.set([t[4], t[5], t[6]], K.n * 3); K.n++; } }
+      if (!deep) for (let a = Math.floor((x - gr) / TS); a <= Math.floor((x + gr) / TS); a++) for (let b = Math.floor((z - gr) / TS); b <= Math.floor((z + gr) / TS); b++) { const L = tile(a, b, blocked), m = Math.round(L.length * dens); for (let i = 0; i < m; i++) { const t = L[i], ox = t[0] - x, oz = t[2] - z, d = Math.hypot(ox, oz); if (d > gr || (d > 4 && ox * dx + oz * dz < d * cos - .5)) continue; const K = t[7] ? GK.mato : d < 9 && GK.perto.n < GK.perto.cap ? GK.perto : GK.longe; if (K.n >= K.cap) continue; K.A.array.set([t[0], t[1], t[2], t[3]], K.n * 4); K.B.array.set([t[4], t[5], t[6]], K.n * 3); K.n++; } }
       for (const k in GK) { const K = GK[k]; K.g.instanceCount = K.n; K.m.visible = K.n > 0; for (const [a, w] of [[K.A, 4], [K.B, 3]]) { a.clearUpdateRanges(); a.addUpdateRange(0, K.n * w); a.needsUpdate = true; } }
       aoG.instanceCount = na; aoA.needsUpdate = true; renderer.setRenderTarget(aoRT); renderer.setClearColor(0, 1); renderer.clear(); if (na) renderer.render(aoMesh, aoCam); renderer.setRenderTarget(null);
     },

@@ -1,6 +1,6 @@
 # Rasante
 
-Mundo aberto de sobrevivência em primeira pessoa, no navegador: derrube árvores, quebre pedras, faça ferramentas, cace, cozinhe e monte sua casa. O mundo não tem fim; perto do início é terra vermelha de cerrado, e uns 500 m adiante, em qualquer direção, vira neve. Por enquanto há um animal só, o porco.
+Mundo aberto de sobrevivência em primeira pessoa, no navegador: derrube árvores, quebre pedras, faça ferramentas, cace, cozinhe e monte sua casa. O mundo não tem fim; perto do início é terra vermelha de cerrado, e uns 500 m adiante, em qualquer direção, vira neve. Há vila abandonada, castelo em ruínas, minas, bichos, chuva, pesca, horta, jet-ski e jogo com amigos.
 
 (A versão anterior, corrida de jet-ski, está no histórico do Git até o commit 64fc8ee.)
 
@@ -25,8 +25,14 @@ Só na horizontal. Com o celular em pé, ou com a rotação travada, a tela já 
 | Arquivo | O que faz |
 | --- | --- |
 | `js/world.js` | relevo, bioma, onde nasce cada árvore e pedra, o que foi cavado e cortado |
-| `js/game.js` | regras: andar, bater, coletar, construir, porcos, fome, dia e noite |
-| `js/clock.js` | hora de Brasília, com nascer e pôr do sol do dia |
+| `js/game.js` | regras: andar, bater, coletar, construir, fome, dia e noite |
+| `js/skills.js` | frio e calor, roupas, pesca, horta e jet-ski |
+| `js/creatures.js`, `js/beasts.js` | comportamento e formas dos bichos, das pessoas e dos mortos |
+| `js/places.js`, `js/ruins.js`, `js/cave.js` | vila, castelo e mina: onde ficam, colisão, móveis, malhas e caverna |
+| `js/ambient.js` | borboletas, pássaros, vaga-lumes, folhas, chuva e trovoada |
+| `js/net.js` | jogar com amigos |
+| `js/extras.js` | baú, jet-ski, plantas da horta e outros itens |
+| `js/clock.js` | hora de Brasília, com nascer e pôr do sol do dia, e o tempo (nuvem e chuva) de cada hora |
 | `js/items.js` | itens, receitas, peças de construção e objetivos (só dados) |
 | `js/ui.js` | barra, mochila, toque e teclado; `view` gira a tela |
 | `js/sculpt.js` | ferramentas de modelagem: `skin` (volume contínuo que vira malha lisa), `sweep` (tubos), `boulder` (pedra), `rings` (topo de tora com anéis) |
@@ -43,6 +49,18 @@ Nas malhas de `hero.js` e `models.js`, `aMat.w` diz o tipo de superfície (madei
 ## Dia e noite
 
 O céu segue a hora real de Brasília (UTC-3), seja qual for o fuso do aparelho. Dormir na cama recupera a vida e marca onde a pessoa acorda, mas não adianta o relógio. `S.time` conta só o tempo jogado, que faz as mudas crescerem. Nos testes, troque `rasante.G.now` para ver outra hora.
+
+## Sobrevivência
+
+Na neve o frio sobe até tirar vida; uma fogueira ou forno a até 3 m resolve, e o casaco de couro também. No calor, o casaco é que faz mal: use camisa ou fique sem ela. À noite aparecem lobos, onças e mortos, que temem o fogo; os mortos queimam ao sol.
+
+## Lugares prontos
+
+`trio()` em `world.js` põe uma vila, uma mina e um castelo perto do início, e outros se repetem pelo mundo. Num mundo salvo antes de eles existirem, os que cairiam em cima do que a pessoa construiu não aparecem.
+
+## Jogar com amigos
+
+Usa só `presence` da capacidade `room` da página no Claude, sem servidor: cada pessoa mostra até 4 KB de estado. O dono do mundo cuida dos bichos; o que não pode se perder vai numa fila numerada até todos confirmarem; quem visita recebe o mundo comprimido em pedaços e guarda só a própria mochila (`rasante.visita.<id>`), sem mexer no mundo dela. Tudo que chega é conferido em `net.js`. Fora do Claude, o jogo funciona sozinho.
 
 ## Os 12 comandos do gráfico
 

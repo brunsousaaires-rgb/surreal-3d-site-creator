@@ -9,6 +9,7 @@ export const M = (x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, 
 const h3 = (x, y, z) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return v - Math.floor(v); };
 export function noise3(x, y, z) { const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), f = t => t * t * (3 - 2 * t), u = f(x - X), v = f(y - Y), w = f(z - Z), k = (a, b, c) => h3(X + a, Y + b, Z + c); return mix(mix(mix(k(0, 0, 0), k(1, 0, 0), u), mix(k(0, 1, 0), k(1, 1, 0), u), v), mix(mix(k(0, 0, 1), k(1, 0, 1), u), mix(k(0, 1, 1), k(1, 1, 1), u), v), w); }
 
+// 12 parede de caverna | 13 alvenaria de pedra, 14 reboco sobre adobe, 15 telha de barro (nestes, me e em guardam a posição na parede) | 18 cristal
 // tipo: 0 liso | 1, 2, 3 madeira com veio em x, y, z | 4 pedra | 5 pele e carne | 6 pano e fibra | 7 couro do porco | 8 metal forjado | 9 pedra lascada | 10 cabo de madeira
 export class Sculpt {
   constructor() { this.p = []; this.n = []; this.c = []; this.m = []; this.b = []; this.i = []; }
@@ -19,7 +20,7 @@ export class Sculpt {
     const P = A.position, N = A.normal, tc = new T.Color();
     for (let i = 0; i < P.count; i++) {
       const o = paint ? paint(raw[0][i * 3], raw[0][i * 3 + 1], raw[0][i * 3 + 2], raw[1][i * 3], raw[1][i * 3 + 1], raw[1][i * 3 + 2], i) : null, c = o?.color !== undefined ? tc.set(o.color) : c0, k = tint * (o?.tint ?? 1);
-      this.p.push(P.getX(i), P.getY(i), P.getZ(i)); this.n.push(N.getX(i), N.getY(i), N.getZ(i)); this.c.push(c.r * k, c.g * k, c.b * k); this.m.push(o?.ro ?? ro, o?.me ?? me, em, o?.kind ?? kind); this.b.push(o?.bone ?? bone, (G ? G.getX(i) : 1) * ao * (o?.ao ?? 1));
+      this.p.push(P.getX(i), P.getY(i), P.getZ(i)); this.n.push(N.getX(i), N.getY(i), N.getZ(i)); this.c.push(c.r * k, c.g * k, c.b * k); this.m.push(o?.ro ?? ro, o?.me ?? me, o?.em ?? em, o?.kind ?? kind); this.b.push(o?.bone ?? bone, (G ? G.getX(i) : 1) * ao * (o?.ao ?? 1));
     }
     for (const k of g.index.array) this.i.push(b + k); return this;
   }

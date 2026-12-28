@@ -38,7 +38,7 @@ export function makeWeather(U, scene, N) {
   const uCamV = { value: new T.Vector3() }, uDrift = { value: new T.Vector3() };
   const mat = new T.ShaderMaterial({ ...OVER, uniforms: { ...U, uCamV, uDrift }, vertexShader: '#define VERT\n' + COMMON + `attribute vec4 aS; uniform vec3 uCamV,uDrift; varying vec2 vQ; varying float vA; varying vec3 vL; vec3 vP;
 void main(){ vec3 B=vec3(44.,20.,52.); vec3 p=(fract(aS.xyz+uDrift/B)-.5)*B; p.xz+=vec2(sin(uTime*1.3+aS.w*40.),cos(uTime*1.1+aS.w*30.))*.35;
-  float keep=mix(.22,1.,smoothstep(.15,.9,uBio)); vQ=position.xy; vL=vec3(0.); vA=step(aS.w,keep);
+  float bs=smoothstep(.15,.9,uBio), keep=mix(.22*(1.-uWet),mix(.6,1.,uCloud),bs)*(1.-uUnder); vQ=position.xy; vL=vec3(0.); vA=step(aS.w,keep);
   mat3 vr=mat3(viewMatrix); vec3 a=vr*p, b=vr*(p-uCamV*.012); vec2 pa=a.xy/-a.z, pb=b.xy/-b.z; vec2 d=pa-pb; float l=length(d);
   vP=p+cameraPosition; float sz=(.012+.03*fract(aS.w*77.))*mix(.7,1.15,uBio); vec2 u=l>1e-5?d/l:vec2(1.,0.); float len=min(l*-a.z,.9);
   if(a.z>-.6||vA<.5){ gl_Position=vec4(2.,2.,2.,1.); return; }

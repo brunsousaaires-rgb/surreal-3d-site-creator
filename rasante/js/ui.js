@@ -1,5 +1,6 @@
 import { ITEMS, RECIPES, STEPS, PLACE } from './items.js';
 import { BAR } from './game.js';
+import { WEAR } from './skills.js';
 
 // Barra, mochila, avisos e toque. A tela só é redesenhada quando algo muda.
 const $ = id => document.getElementById(id);
@@ -15,7 +16,9 @@ export function makeUI({ audio, icons }) {
   function bar() { $('bar').innerHTML = G.S.inv.slice(0, BAR).map((s, i) => slot(s, i, i === G.S.sel ? ' on' : '')).join(''); const s = G.held(); $('hold').textContent = s ? ITEMS[s.id].name : ''; }
   function sheet() {
     $('grid').innerHTML = G.S.inv.map((s, i) => slot(s, i, (i === pick ? ' on' : '') + (i < BAR ? ' q' : ''))).join('');
-    const s = pick === null ? null : G.S.inv[pick]; $('tip').textContent = s ? `${ITEMS[s.id].name}: toque em outro espaço para mover` : 'Os 6 primeiros espaços ficam na barra';
+    const s = pick === null ? null : G.S.inv[pick]; const box = G.box; $('tip').textContent = box ? 'Toque num item para guardar no baú' : s ? `${ITEMS[s.id].name}: toque em outro espaço para mover` : 'Os 6 primeiros espaços ficam na barra';
+    $('wear').innerHTML = Object.entries(WEAR).map(([k, n]) => `<button data-w="${k}" aria-pressed="${G.S.wear === k}" ${k === 'quente' && G.S.wear !== k && !G.count('casaco') ? 'disabled' : ''}>${n}</button>`).join('');
+    $('side').textContent = box ? 'Baú' : 'Fazer'; $('recs').hidden = !!box; $('chest').hidden = $('boxT').hidden = !box; if (box) { $('chest').innerHTML = box.inv.map((s, i) => slot(s, i)).join(''); return; }
     const st = G.stations(), L = RECIPES.map(r => ({ r, ok: G.can(r, st), near: st.has(r[3]), some: Object.keys(r[2]).some(k => G.count(k)) })).map((o, i) => ({ ...o, i })).sort((a, b) => b.ok - a.ok || b.near - a.near || b.some - a.some || a.i - b.i);
     $('recs').innerHTML = L.map(({ r, ok, near, i }) => `<li class="${ok ? 'ok' : ''}">${ic(r[0])}<div><b>${ITEMS[r[0]].name}${r[1] > 1 ? ` <em>${r[1]} un.</em>` : ''}</b><p>${Object.entries(r[2]).map(([k, n]) => `<span class="${G.count(k) >= n ? '' : 'no'}">${ic(k)}${Math.min(G.count(k), 999)}/${n}</span>`).join('')}</p>${near ? '' : `<small>${PLACE[r[3]]}</small>`}</div><button data-r="${i}" ${ok ? '' : 'disabled'}>Fazer</button></li>`).join('');
   }
@@ -23,21 +26,26 @@ export function makeUI({ audio, icons }) {
     bind(g) { G = g; }, ic, get open() { return open; },
     say(txt, sec = 2.4) { $('say').textContent = txt; $('say').className = 'show'; sayT = sec; },
     got(id, n) { const f = feed.find(x => x.id === id); if (f) { f.n += n; f.t = 2.6; } else feed.push({ id, n, t: 2.6 }); if (feed.length > 4) feed.shift(); drawFeed(); },
-    bag(v = !open) { open = v; pick = null; $('bag').hidden = !v; $('hud').classList.toggle('dim', v); if (v) { sheet(); $('recs').parentNode.scrollTop = 0; } ui.onbag?.(v); },
+    chest(p) { G.box = p; ui.bag(true, p); audio.hit(500, 250, .25, .3, 2); },
+    bag(v = !open, box = null) { open = v; pick = null; G.box = box; $('bag').hidden = !v; $('hud').classList.toggle('dim', v); if (v) { sheet(); $('recs').parentNode.scrollTop = 0; } ui.onbag?.(v); },
     frame(dt) {
       if (sayT > 0 && (sayT -= dt) <= 0) $('say').className = ''; let ch = false; for (let i = feed.length - 1; i >= 0; i--) if ((feed[i].t -= dt) < 0) { feed.splice(i, 1); ch = true; } if (ch) drawFeed();
       if (G.inv) { G.inv = 0; bar(); if (open) sheet(); }
     },
     slow() { // dez vezes por segundo já basta
-      const S = G.S; $('hp').style.transform = `scaleX(${(S.hp / 100).toFixed(3)})`; $('food').style.transform = `scaleX(${(S.food / 100).toFixed(3)})`; $('hpB').classList.toggle('low', S.hp < 25); $('foodB').classList.toggle('low', S.food < 18);
+      const S = G.S; $('hp').style.transform = `scaleX(${(S.hp / 100).toFixed(3)})`; $('food').style.transform = `scaleX(${(S.food / 100).toFixed(3)})`; $('hpB').classList.toggle('low', S.hp < 25); $('foodB').classList.toggle('low', S.food < 18); const T = S.temp || 0; $('tempB').hidden = Math.abs(T) < .07; if (Math.abs(T) >= .07) { $('tempB').className = (T < 0 ? 'cold' : 'hot') + (Math.abs(T) > .7 ? ' low' : ''); const n = T < 0 ? 'Frio' : 'Calor', e = $('tempB').firstElementChild; if (e.textContent !== n) e.textContent = n; $('temp').style.transform = `scaleX(${Math.abs(T).toFixed(3)})`; }
       const l = G.label(), a = G.action(); $('aimN').textContent = l ? l[0] : ''; $('aimB').hidden = !l || l[1] === null; if (l && l[1] !== null) $('aimB').firstElementChild.style.transform = `scaleX(${Math.max(0, l[1]).toFixed(3)})`;
-      if ($('bUse').textContent !== (a || '')) $('bUse').textContent = a || ''; $('bUse').hidden = !a; const st = STEPS[S.step]; if ($('step').textContent !== (st ? st[0] : '') || $('step').hidden === !!st) { $('step').textContent = st ? st[0] : ''; $('step').hidden = !st; }
+      if ($('bUse').textContent !== (a || '')) $('bUse').textContent = a || ''; $('bUse').hidden = !a; const rd = !!G.me.ride; if (rd !== ui.rd) { ui.rd = rd; $('bHit').hidden = rd; $('bJump').textContent = rd ? 'Turbo' : 'Pular'; } const st = STEPS[S.step]; if ($('step').textContent !== (st ? st[0] : '') || $('step').hidden === !!st) { $('step').textContent = st ? st[0] : ''; $('step').hidden = !st; }
     },
     select(i) { G.S.sel = i; G.inv = 1; },
   };
   function drawFeed() { $('feed').innerHTML = feed.map(f => `<li>${ic(f.id)}+${f.n} ${ITEMS[f.id].name}</li>`).join(''); }
+  // passa a pilha inteira de um lado para o outro
+  function stow(A, i, B, n) { const s = A[i], max = ITEMS[s.id].one ? 1 : 99; if (max > 1) for (const c of B) if (c && c.id === s.id && c.n < max && s.n > 0) { const k = Math.min(s.n, max - c.n); c.n += k; s.n -= k; } if (s.n > 0) { let q = -1; for (let k = 0; k < n && q < 0; k++) if (!B[k]) q = k; if (q < 0) { ui.say(A === G.S.inv ? 'O baú está cheio' : 'A mochila está cheia'); G.inv = 1; return; } B[q] = s; } A[i] = null; audio.pick(); G.inv = 1; G.send('pu', G.box.i, { inv: G.box.inv }); }
+  $('chest').addEventListener('click', e => { const b = e.target.closest('button'); if (b && G.box) { const i = +b.dataset.s; if (G.box.inv[i]) stow(G.box.inv, i, G.S.inv, 24); } });
+  $('wear').addEventListener('click', e => { const b = e.target.closest('button'); if (b) G.dress(b.dataset.w); });
   $('bar').addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (b) { e.preventDefault(); ui.select(+b.dataset.s); } });
-  $('grid').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.s, V = G.S.inv; if (pick === null) { if (V[i]) pick = i; } else { const a = V[pick], c = V[i]; if (i !== pick && a) { if (c && c.id === a.id && !ITEMS[a.id].one) { const k = Math.min(a.n, 99 - c.n); c.n += k; a.n -= k; if (!a.n) V[pick] = null; } else { V[i] = a; V[pick] = c; } } pick = null; } G.inv = 1; });
+  $('grid').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.s, V = G.S.inv; if (G.box) { if (V[i]) stow(V, i, G.box.inv, 24); return; } if (pick === null) { if (V[i]) pick = i; } else { const a = V[pick], c = V[i]; if (i !== pick && a) { if (c && c.id === a.id && !ITEMS[a.id].one) { const k = Math.min(a.n, 99 - c.n); c.n += k; a.n -= k; if (!a.n) V[pick] = null; } else { V[i] = a; V[pick] = c; } } pick = null; } G.inv = 1; });
   $('recs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) G.make(RECIPES[+b.dataset.r]); });
   $('bDrop').addEventListener('click', () => { if (pick === null || !G.S.inv[pick]) return ui.say('Escolha antes o que jogar fora'); const s = G.S.sel; G.S.sel = pick; G.toss(); G.S.sel = s; pick = null; G.inv = 1; });
   press($('bBag'), () => { audio.start(); ui.bag(); }); press($('bShut'), () => ui.bag(false));

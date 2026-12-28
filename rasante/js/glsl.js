@@ -11,6 +11,10 @@ uniform mat4 uShadowMat;
 uniform vec2 uShadowRad,uSnow;
 float bioAt(vec2 w){ return smoothstep(uSnow.x,uSnow.y,length(w)+46.*sin(w.x*.0061)+46.*sin(w.y*.0073+1.)); }
 #define sat(x) clamp(x,0.,1.)
+// dentro da mina mais próxima: 0 fora, 1 lá no fundo. A conta do morro é a de world.js (hill)
+uniform vec4 uMine; uniform vec2 uMineR; uniform float uUnder,uWet,uCloud;
+float cavern(vec3 P){ if(uMine.w<.5) return 0.; vec2 d=P.xz-uMine.xy; if(max(abs(d.x),abs(d.y))>46.) return 0.; vec2 l=vec2(d.x*uMineR.x-d.y*uMineR.y,d.x*uMineR.y+d.y*uMineR.x);
+  float h=(5.2*smoothstep(-32.4,-30.,l.y)+6.*smoothstep(-31.,-12.,l.y))*smoothstep(46.,34.,abs(l.x))*smoothstep(47.,36.,l.y); return smoothstep(-32.,-21.,l.y)*step(P.y-uMine.z,h-.7); }
 const float PI=3.14159265;
 // arco-tangente e arco-seno aproximados (erro abaixo de 0,002): esta conta roda várias vezes por pixel
 float atn(float y,float x){ vec2 a=abs(vec2(x,y)); float t=min(a.x,a.y)/max(max(a.x,a.y),1e-6), s=t*t, r=((-.0464964749*s+.15931422)*s-.327622764)*s*t+t; if(a.y>a.x) r=1.57079633-r; if(x<0.) r=PI-r; return y<0.?-r:r; }
@@ -45,7 +49,7 @@ vec3 fogColor(vec3 d){ // interpolação suavizada: a bilinear comum deixaria fa
 }
 vec3 applyFog(vec3 c,vec3 P){
   vec3 d=P-cameraPosition; float l=length(d);
-  float f=1.-exp(-pow(l*uFogK+1e-5,1.45));
+  float f=(1.-exp(-pow(l*uFogK+1e-5,1.45)))*(1.-uUnder);
   f*=mix(1.,exp(-max(P.y-14.,0.)*.018),.7);
   return mix(c,fogColor(d/l),f);
 }
@@ -56,8 +60,9 @@ vec3 lit(vec3 P,vec3 N,vec3 V,vec3 alb,float ro,float me,float ao,float sh,float
   vec3 L=uSunDir;
   ro=mix(.92,clamp(ro,.05,1.),uFx[2]); me*=uFx[2];
   ao=mix(1.,ao,uFx[3]);
+  float cv=cavern(P); sh*=1.-cv;
   float nl=dot(N,L), dl=max(nl,0.), nv=max(dot(N,V),.02);
-  vec3 amb=env(normalize(N+vec3(0.,.25,0.)),6.)*ao*mix(1.38,1.,sat(uTod))*uFill;
+  vec3 amb=env(normalize(N+vec3(0.,.25,0.)),6.)*ao*mix(1.38,1.,sat(uTod))*uFill; amb=mix(amb,vec3(.060,.068,.088)*ao,cv);
   vec3 dif=uSunCol*sh*dl+amb;
   // 8. Dispersão de luz: o sol entra pela neve (ou pela folha) e sai do outro lado
   float t=trans*uFx[7];
@@ -66,7 +71,7 @@ vec3 lit(vec3 P,vec3 N,vec3 V,vec3 alb,float ro,float me,float ao,float sh,float
     float thr=pow(sat(dot(-V,normalize(L+N*.35))),3.);
     dif+=t*tcol*uSunCol*(mix(sh,1.,.12)*(wrap-dl*.6)*.38+sh*thr*.75);
   }
-  for(int i=0;i<4;i++){ if(uLamp[i].w<=0.) break; vec3 g=uLamp[i].xyz-P; float d2=dot(g,g); dif+=vec3(1.,.5,.19)*uLamp[i].w*(.3+.7*max(dot(N,g/sqrt(d2+.01)),0.))/(1.+d2*.22)*smoothstep(196.,20.,d2)*ao; }
+  for(int i=0;i<4;i++){ if(uLamp[i].w<=0.) break; vec3 g=uLamp[i].xyz-P; float d2=dot(g,g); dif+=mix(vec3(1.,.5,.19),vec3(1.,.60,.31),cv)*uLamp[i].w*(1.+cv*3.4)*(.3+.7*max(dot(N,g/sqrt(d2+.01)),0.))/(1.+d2*mix(.22,.045,cv))*smoothstep(mix(196.,520.,cv),20.,d2)*ao; } // nas paredes da caverna a luz do fogo rebate e vai mais longe
   vec3 col=alb*(1.-me)*dif;
   #ifdef LITE
   return col; // longe, brilho de superfície não aparece
@@ -85,7 +90,7 @@ vec3 lit(vec3 P,vec3 N,vec3 V,vec3 alb,float ro,float me,float ao,float sh,float
   vec4 c0=vec4(-1.,-.0275,-.572,.022), c1=vec4(1.,.0425,1.04,-.04);
   vec4 r=ro*c0+c1; float a004=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
   vec2 AB=vec2(-1.04,1.04)*a004+r.zw;
-  vec3 rf=amb/max(ao,.05); if(ro<.7) rf=mix(env(reflect(-V,N),1.+ro*5.),rf,smoothstep(.5,.7,ro)); // áspero demais para espelhar: usa a luz ambiente já lida
+  vec3 rf=amb/max(ao,.05); if(ro<.7) rf=mix(env(reflect(-V,N),1.+ro*5.)*(1.-cv),rf,smoothstep(.5,.7,ro)); // áspero demais para espelhar: usa a luz ambiente já lida
   col+=rf*(F0*AB.x+AB.y)*ao*uFx[4]*mix(1.,.35+.65*sh,.4);
   return col;
 }
@@ -104,21 +109,25 @@ vec3 skyColor(vec3 d,bool disc){
   vec3 horA=mix(vec3(.62,.56,.55),vec3(.34,.33,.52),t), horB=mix(vec3(1.12,.60,.28),vec3(1.2,.42,.27),t);
   vec3 hor=mix(horA,horB,pow(side,2.2)); hor=mix(hor,vec3(.74,.80,.88),noon*.7);
   hor=mix(hor,mix(vec3(.04,.06,.14),vec3(.2,.13,.2),side),night);
+  vec3 grey=mix(vec3(.50,.54,.60),vec3(.30,.29,.34),t); grey=mix(grey,vec3(.030,.036,.055),night); hor=mix(hor,grey*1.1,uCloud*.8); zen=mix(zen,grey*.7,uCloud*.6); // céu fechado
   vec3 c=mix(zen,hor,exp(-y*mix(5.2,4.2,t)));
   c+=vec3(.55,.16,.12)*pow(side,1.5)*exp(-abs(y-.13)*9.)*t*(1.-night);
   float day=1.-night*.92;
   vec3 sc=uSunCol/max(uSunCol.r,.001);
-  c+=sc*(pow(mu,9.)*.2+pow(mu,60.)*.42+pow(mu,900.)*2.)*day*mix(.7,1.,t);
+  c+=sc*(pow(mu,9.)*.2+pow(mu,60.)*.42+pow(mu,900.)*2.)*day*mix(.7,1.,t)*(1.-.75*uCloud);
   if(d.y>0.){
     vec2 p=d.xz/(d.y+.16);
-    float n=texture(uNoise,p*.045+uTime*.0004).r*.62+texture(uNoise,p*.15+vec2(.3,uTime*.0009)).r*.28+texture(uNoise,p*.5).r*.1;
-    float cov=mix(.52,.46,uBio);
-    float cl=smoothstep(cov,cov+.2,n)*smoothstep(.0,.13,d.y);
-    float thick=smoothstep(cov+.05,cov+.34,n);
-    vec3 edge=sc*(.75+2.6*pow(mu,5.)+.5*side)*mix(1.,.75,t);
-    vec3 core=mix(vec3(.42,.38,.44),vec3(.2,.19,.31),t);
-    vec3 cc=mix(edge,core,thick*(1.-.55*pow(mu,3.)));
-    c=mix(c,cc*day,cl*.82);
+    vec4 m1=texture(uNoise,p*.5), m2=texture(uNoise,p*.15+vec2(.3,uTime*.0009)); float n=texture(uNoise,p*.045+uTime*.0004).r*.52+m2.r*.30+m1.r*.13+texture(uNoise,p*1.3).r*.05;
+    // fiapos altos, esticados pelo vento
+    float ci=texture(uNoise,p*vec2(.030,.11)+vec2(uTime*.0002,.6)).r*.7+texture(uNoise,p*vec2(.11,.42)+.2).a*.3; ci=smoothstep(.46,.80,ci)*smoothstep(.02,.22,d.y)*.3; c=mix(c,(sc*(.95+1.4*pow(mu,6.))*mix(1.,.8,t)+vec3(.05))*day+vec3(.03,.035,.05)*night,ci*(1.-uCloud));
+    float cov=mix(mix(.485,.45,uBio),.20,uCloud);
+    float cl=smoothstep(cov,cov+mix(.085,.2,uCloud),n)*smoothstep(.0,.13,d.y);
+    vec2 to=normalize(uSunDir.xz/(uSunDir.y+.16)-p+1e-4)*.55; float n2=texture(uNoise,(p+to)*.045+uTime*.0004).r*.62+texture(uNoise,(p+to)*.15+vec2(.3,uTime*.0009)).r*.28+.09; // quanto há de nuvem entre este ponto e o sol
+    float thick=sat(smoothstep(cov+.05,cov+.34,n)*.6+smoothstep(-.06,.16,n2-n+.04)*.55*(1.-uCloud*.5));
+    vec3 edge=sc*(.98+2.4*pow(mu,5.)+.4*side)*mix(1.,.75,t);
+    vec3 core=mix(vec3(.36,.38,.47),vec3(.2,.19,.31),t);
+    vec3 cc=mix(edge,core,thick*(1.-.55*pow(mu,3.))); cc=mix(cc,mix(vec3(.62,.65,.70),vec3(.34,.32,.38),t)*mix(1.42,.36,smoothstep(.30,.66,n+(n2-n)*.7)),uCloud*.88);
+    c=mix(c,cc*day+vec3(.022,.026,.040)*night*(.5+n),cl*mix(.88,.97,uCloud));
     if(night>.01){
       vec3 g=floor(d*210.); float st=step(.9972,h31(g))*(.4+.6*h31(g+7.));
       c+=st*night*(1.-cl)*1.3*smoothstep(.05,.3,d.y);
@@ -132,7 +141,7 @@ vec3 skyColor(vec3 d,bool disc){
     vec3 g=mix(vec3(.36,.19,.10),vec3(.72,.77,.88),uBio)*(hor*.55+zen*.35);
     c=mix(c,g,smoothstep(0.,-.12,d.y));
   }
-  if(disc) c+=uSunCol*vec3(1.,.9,.7)*(smoothstep(.9988,.99995,dot(d,uSunDir))*2.*day+smoothstep(.9993,.9997,dot(d,uSunDir))*night*3.);
+  if(disc) c+=(1.-uCloud*.97)*uSunCol*vec3(1.,.9,.7)*(smoothstep(.9988,.99995,dot(d,uSunDir))*2.*day+smoothstep(.9993,.9997,dot(d,uSunDir))*night*3.);
   return mix(vec3(.74,.745,.76),c,uFx[4]);
 }
 `;

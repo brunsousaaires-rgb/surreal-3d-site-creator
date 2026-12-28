@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Rasante</title>
-<meta name="claude:search" content="Rasante, jogo de sobrevivência em mundo aberto 3D no navegador, com visual realista e sem cubos. A pessoa anda em primeira pessoa, derruba árvores, quebra pedras, faz ferramentas, monta casa, caça porcos e cozinha, com dia, noite e neve ao longe. Funciona no toque do celular e no teclado. Survival crafting open world game, Minecraft-like, WebGL.">
+<meta name="claude:search" content="Rasante, jogo de sobrevivência em mundo aberto 3D no navegador, com visual realista e sem cubos. A pessoa anda em primeira pessoa, derruba árvores, quebra pedras, faz ferramentas, monta casa, cuida de bichos, pesca, planta, explora minas, um castelo e vilas abandonadas, enfrenta frio e perigos da noite e joga com amigos, com chuva, dia, noite e neve. Funciona no toque do celular e no teclado. Survival crafting open world game, Minecraft-like, WebGL.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#2a120a">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;1,600;1,700;1,800&display=swap">
@@ -18,11 +18,13 @@
   <div id="vit">
     <p id="hpB"><span>Vida</span><i><u id="hp"></u></i></p>
     <p id="foodB"><span>Fome</span><i><u id="food"></u></i></p>
+    <p id="tempB" hidden><span>Frio</span><i><u id="temp"></u></i></p>
   </div>
   <p id="step"></p>
   <button id="bPause" class="sq" aria-label="Pausar"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
   <div id="aim"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><p id="aimN"></p><i id="aimB" hidden><u></u></i></div>
   <div id="stick" aria-hidden="true"><i id="nub"></i></div>
+  <div id="names" aria-hidden="true"></div>
   <ul id="feed"></ul>
   <button id="bUse" class="pad" hidden></button>
   <button id="bJump" class="pad">Pular</button>
@@ -35,10 +37,13 @@
   <div>
     <header><h2>Mochila</h2><button id="bShut">Fechar</button></header>
     <div id="grid" role="group" aria-label="Itens"></div>
-    <div class="tip"><p id="tip"></p><button id="bDrop">Jogar fora</button></div>
+    <div class="tip"><div role="group" aria-label="Roupa" id="wear"></div><button id="bDrop">Jogar fora</button></div>
+    <p id="tip"></p>
   </div>
   <div class="roll">
-    <h3>Fazer</h3>
+    <h3 id="side">Fazer</h3>
+    <p id="boxT" hidden>Toque num item para pegar.</p>
+    <div id="chest" role="group" aria-label="Itens do baú" hidden></div>
     <ul id="recs"></ul>
   </div>
 </section>
@@ -49,7 +54,7 @@
   <div>
     <h1>Rasante</h1>
     <p id="lead">Um mundo aberto para explorar, construir e sobreviver.</p>
-    <nav><button id="bPlay" class="go" disabled>Criando o mundo…</button><button id="bNew" hidden>Começar outro mundo</button></nav>
+    <nav><button id="bPlay" class="go" disabled>Criando o mundo…</button><div id="pals" hidden></div><button id="bNew" hidden>Começar outro mundo</button></nav>
     <p id="help">O mundo fica guardado neste aparelho.</p>
   </div>
 </section>
@@ -61,6 +66,8 @@
     <nav><button id="bBack" class="go">Continuar</button><button id="bMenu">Sair para o menu</button></nav>
     <div class="set"><span id="qL">Qualidade</span><div role="group" aria-labelledby="qL" id="qual"></div></div>
     <p class="note">Todas se ajustam sozinhas para buscar 60 FPS.</p>
+    <div class="set" id="openRow" hidden><span id="oL">Amigos podem entrar</span><div role="group" aria-labelledby="oL"><button id="bOpen" aria-pressed="true">Sim</button></div></div>
+    <p class="note" id="palT" hidden></p>
     <div class="set"><span id="sL">Som</span><div role="group" aria-labelledby="sL"><button id="bSound" aria-pressed="true">Ligado</button></div></div>
     <div class="set"><span id="pL">Mostrar FPS</span><div role="group" aria-labelledby="pL"><button id="bFps" aria-pressed="false">Desligado</button></div></div>
     <div class="set" id="fullRow" hidden><span id="tL">Tela cheia</span><div role="group" aria-labelledby="tL"><button id="bFull">Entrar</button></div></div>

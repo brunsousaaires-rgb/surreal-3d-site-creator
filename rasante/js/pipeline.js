@@ -63,7 +63,7 @@ export function makePipeline(renderer, U, scene, shadowScene, opts) {
 
   // alvos que dependem do tamanho
   let main = null, half = null, half2 = null, bl = [], W = 0, H = 0, NB = 5;
-  const P = { tCol: { value: null }, tDepth: { value: null }, tHalf: { value: null }, tBloom: { value: null }, uPx: { value: new T.Vector2() }, uHalfPx: { value: new T.Vector2() }, uInvP: { value: new T.Matrix4() }, uProj: { value: new T.Matrix4() }, uCamW: { value: new T.Matrix4() }, uRe: { value: new T.Matrix4() }, uBlur: { value: 1 }, uSteps: { value: 10 }, uFade: { value: 1 }, uFlash: { value: 0 }, uHurt: { value: 0 }, uNight: { value: 0 }, uBloom: { value: .06 }, uAO: { value: 0 } };
+  const P = { tCol: { value: null }, tDepth: { value: null }, tHalf: { value: null }, tBloom: { value: null }, uPx: { value: new T.Vector2() }, uHalfPx: { value: new T.Vector2() }, uInvP: { value: new T.Matrix4() }, uProj: { value: new T.Matrix4() }, uCamW: { value: new T.Matrix4() }, uRe: { value: new T.Matrix4() }, uBlur: { value: 1 }, uSteps: { value: 10 }, uFade: { value: 1 }, uFlash: { value: 0 }, uHurt: { value: 0 }, uCold: { value: 0 }, uNight: { value: 0 }, uBloom: { value: .06 }, uAO: { value: 0 } };
   function resize(w, h) {
     W = w; H = h; for (const r of [main, half, half2, ...bl]) if (r) { r.depthTexture?.dispose(); r.dispose(); }
     main = rt(w, h, { depthBuffer: true, depthTexture: new T.DepthTexture(w, h, T.UnsignedIntType), minFilter: T.LinearFilter });
@@ -85,7 +85,7 @@ void main(){
     for(float i=0.;i<uSteps;i++){ float t=(i+j)*st; vec3 r=rd*t; vec3 wp=uAnchor+r; vec3 q=(uShadowMat*vec4(r,1.)).xyz; vec2 e=abs(q.xy-.5); float s=max(e.x,e.y)>.49||q.z>1.?1.:texture(uShadow,vec3(q.xy,q.z-.001)); float h=exp(-max(wp.y-2.,0.)*.075); acc+=s*h*exp(-t*.012); }
     float dust=texture(uNoise,(uAnchor.xz+rd.xz*22.)*.02+uTime*.012).r;
     L+=uSunCol*acc*st*ph*mix(.0085,.0095,uBio)*(.5+1.*dust)*mix(.42,1.,sat(uTod));
-    L*=fx;
+    L*=fx*(1.-uUnder)*(1.-.75*uCloud);
   }
   float ao=1.;
   if(uAO>.5&&uFx[3]>.01&&d<1.&&len<70.&&len>1.2){
@@ -106,7 +106,7 @@ void main(){
   const upP = pass('uniform sampler2D t; uniform vec2 px; varying vec2 vUv; void main(){ vec3 c=vec3(0.); for(int i=0;i<4;i++){ vec2 o=vec2(i&1,i>>1)*2.-1.; c+=texture2D(t,vUv+o*px*.7).rgb*2.; c+=texture2D(t,vUv+vec2(o.x*(o.x*o.y+1.),o.y*(1.-o.x*o.y))*px*.7).rgb; } gl_FragColor=vec4(c/12.,1.); }', { t: { value: null }, px: { value: new T.Vector2() } }, { transparent: true, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.OneFactor });
 
   // 11. desfoque de movimento + 12. correção de cor
-  const final = pass(/* glsl */`uniform sampler2D tCol,tDepth,tHalf,tBloom; uniform mat4 uRe; uniform vec2 uPx,uHalfPx; uniform float uBlur,uFx[12],uTime,uBio,uTod,uFade,uFlash,uHurt,uNight,uBloom; varying vec2 vUv;
+  const final = pass(/* glsl */`uniform sampler2D tCol,tDepth,tHalf,tBloom; uniform mat4 uRe; uniform vec2 uPx,uHalfPx; uniform float uBlur,uFx[12],uTime,uBio,uTod,uFade,uFlash,uHurt,uCold,uNight,uBloom; uniform sampler2D uNoise; varying vec2 vUv;
 vec4 tx(vec2 u){ vec4 c=texture2D(tCol,u); return mix(vec4(0.),c,vec4(lessThan(c,vec4(1e4)))); } // descarta pixel inválido
 float lm(vec3 c){ float l=dot(c,vec3(.3,.59,.11)); return l/(1.+l); }
 const float BN=5., BL=.03;
@@ -142,9 +142,9 @@ void main(){
   f*=mix(sh,hi,smoothstep(.02,.62,lum)); f=mix(vec3(dot(f,vec3(.2126,.7152,.0722))),f,mix(1.12,1.08,uBio));
   f=pow(clamp(f,0.,1.),vec3(1./2.2)); f=mix(f,f*f*(3.-2.*f),.38);
   f*=1.-dot(c0,c0)*.62; f+=(fract(sin(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.026;
-  vec3 o=mix(raw,f,g); o=mix(o,vec3(.55,.03,.0),uHurt*smoothstep(.12,.6,dot(c0,c0)*1.6)); o=mix(vec3(.02,.01,.01),o,uFade); o=mix(o,vec3(1.,.96,.9),uFlash);
+  vec3 o=mix(raw,f,g); o=mix(o,vec3(.55,.03,.0),uHurt*smoothstep(.12,.6,dot(c0,c0)*1.6)); if(abs(uCold)>.01){ float e=dot(c0,c0)*1.9; if(uCold>0.){ float ic=texture2D(uNoise,c0*vec2(1.7,1.)*1.6).b*.35+texture2D(uNoise,c0*3.1).a*.3; o=mix(o,vec3(.72,.84,.95),uCold*.75*smoothstep(.55,1.05,e+(1.-ic)*.42)); } else o=mix(o,o*vec3(1.12,.86,.62)+vec3(.05,.015,0.),-uCold*smoothstep(.05,.8,e)); } // geada na borda, ou calor o=mix(vec3(.02,.01,.01),o,uFade); o=mix(o,vec3(1.,.96,.9),uFlash);
   gl_FragColor=vec4(o,1.);
-}`, { ...P, uFx: U.uFx, uTime: U.uTime, uBio: U.uBio, uTod: U.uTod });
+}`, { ...P, uFx: U.uFx, uTime: U.uTime, uBio: U.uBio, uTod: U.uTod, uNoise: U.uNoise });
 
   const prevVP = new T.Matrix4(), VP = new T.Matrix4(), inv = new T.Matrix4(); let hasPrev = false;
   function setT(m, tex, w, h) { m.material.uniforms.t.value = tex; m.material.uniforms.px.value.set(1 / w, 1 / h); }

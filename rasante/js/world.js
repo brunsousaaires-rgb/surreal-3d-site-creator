@@ -42,7 +42,31 @@ export function editAt(x, z) {
   const a = edits.get(ek(i, j)) || 0, b = edits.get(ek(i + 1, j)) || 0, c = edits.get(ek(i, j + 1)) || 0, d = edits.get(ek(i + 1, j + 1)) || 0;
   return a + (b - a) * f + (c - a) * g + (a - b - c + d) * f * g;
 }
-export const heightAt = (x, z) => base(x, z) + editAt(x, z);
+export const heightAt = (x, z) => shape(x, z, base(x, z)) + editAt(x, z);
+
+// ---------- lugares: vilas, castelos e minas. Três ficam perto da partida; os outros, espalhados numa grade larga
+export const SITE = { vila: { r0: 38, r1: 68, name: 'Vila' }, castelo: { r0: 34, r1: 68, name: 'Castelo' }, mina: { r0: 46, r1: 88, name: 'Mina' } };
+const GRID = 460; let start = 0, off = [], near0 = [], grid = new Map(), zones = new Map();
+const site = (id, t, x, z, q) => { x = Math.round(x / 3) * 3; z = Math.round(z / 3) * 3; const b = base(x, z); return { id, t, x, z, q, a: q * Math.PI / 2, h: t === 'mina' ? clamp(b, 9.6, 60) : clamp(b, 2.8, 70), ...SITE[t] }; };
+export const toLocal = (s, x, z) => { const dx = x - s.x, dz = z - s.z; return s.q === 0 ? [dx, dz] : s.q === 1 ? [-dz, dx] : s.q === 2 ? [-dx, -dz] : [dz, -dx]; };
+export const toWorld = (s, x, z) => (s.q === 0 ? [s.x + x, s.z + z] : s.q === 1 ? [s.x + z, s.z - x] : s.q === 2 ? [s.x - x, s.z - z] : [s.x - z, s.z + x]);
+const trio = k => { const a = hash(k, 7001) * 6.283, L = [['vila', 0, 150], ['mina', 2.2, 165], ['castelo', 4.1, 285]]; return L.map(([t, o, d], i) => site('0' + i, t, Math.cos(a + o) * d, Math.sin(a + o) * d, Math.floor(hash(k, 7010 + i) * 4))); };
+function spot(i, j) {
+  const k = i + ',' + j; let s = grid.get(k); if (s !== undefined) return s; const h = hash(i * 31 + 5, j * 57 + 9), t = h < .4 ? 'vila' : h < .62 ? 'castelo' : 'mina';
+  s = site(k, t, (i + (hash(i, j + 900) - .5) * .4) * GRID, (j + (hash(i + 900, j) - .5) * .4) * GRID, Math.floor(hash(i + 77, j) * 4)); if (off.includes(k) || (!i && !j) || near0.some(o => Math.hypot(o.x - s.x, o.z - s.z) < 190)) s = null; grid.set(k, s); return s;
+}
+export function sites(x, z, r) { const L = near0.filter(s => Math.hypot(s.x - x, s.z - z) < r); for (let i = Math.floor((x - r) / GRID); i <= Math.ceil((x + r) / GRID); i++) for (let j = Math.floor((z - r) / GRID); j <= Math.ceil((z + r) / GRID); j++) { const s = spot(i, j); if (s && Math.hypot(s.x - x, s.z - z) < r) L.push(s); } return L; }
+const ZN = 64, none = []; let zi = 1e9, zj = 0, zl = none;
+function zone(x, z) { const i = Math.floor(x / ZN), j = Math.floor(z / ZN); if (i === zi && j === zj) return zl; const k = i * 1e5 + j; let L = zones.get(k); if (!L) { const cx = (i + .5) * ZN, cz = (j + .5) * ZN; L = sites(cx, cz, 88 + ZN * .72); zones.set(k, L.length ? L : (L = none)); } zi = i; zj = j; return (zl = L); }
+// morro da mina, em coordenadas do lugar: a boca fica em z = -32 e o túnel entra para +z. A mesma conta está em glsl.js (hill)
+export const hill = (x, z) => (5.2 * smooth(-32.4, -30, z) + 6 * smooth(-31, -12, z)) * smooth(46, 34, Math.abs(x)) * smooth(47, 36, z);
+function shape(x, z, h) {
+  for (const s of zone(x, z)) { const d = Math.hypot(x - s.x, z - s.z); if (d >= s.r1) continue; let y = s.h + (noise(x / 7, z / 7) - .5) * .16; if (s.t === 'mina') { const [a, b] = toLocal(s, x, z); const k = smooth(3.5, 11, Math.abs(a)); y += hill(a * (1 + (noise(x / 11, z / 11 + 3) - .5) * .3 * k), b + ((noise(a / 6.5 + s.x, 4) - .5) * 7 + (noise(a / 2.3, 9) - .5) * 1.8) * k) + (noise(x / 14 + 7, z / 14) - .5) * 5 * smooth(-28, -12, b) * smooth(46, 30, Math.hypot(a, b)); } h = mix(h, y, smooth(s.r1, s.r0, d)); } return h;
+}
+export const mineAt = (x, z) => { for (const s of zone(x, z)) if (s.t === 'mina') { const [a, b] = toLocal(s, x, z); if (Math.abs(a) < 34 && b > -34 && b < 38) return s; } return null; };
+// nada nasce no meio das ruas, dos muros e na boca da mina
+const clear = (x, z) => { for (const s of zone(x, z)) { const d = Math.hypot(x - s.x, z - s.z); if (s.t === 'mina') { const [a, b] = toLocal(s, x, z); if (Math.abs(a) < 7 && b > -50 && b < -26) return true; } else if (d < s.r0 - (s.t === 'vila' ? 6 : 3)) return true; } return false; };
+export const paved = (x, z) => { for (const s of zone(x, z)) { const [a, b] = toLocal(s, x, z); if (s.t === 'mina' ? Math.abs(a) < 2.4 && b > -46 && b < -28 : s.t === 'castelo' && Math.max(Math.abs(a), Math.abs(b)) < 19) return true; } return false; };
 export function dig(x, z, amount, R = 1.5) { // devolve quanto de fato mudou no centro
   const was = editAt(x, z);
   for (let i = Math.ceil(x - R); i <= x + R; i++) for (let j = Math.ceil(z - R); j <= z + R; j++) {
@@ -61,7 +85,7 @@ export function cell(cx, cz) {
   const R = () => hash(cx * 7919 + (q++), cz * 104729 + 13);
   const put = (t, sc, sy, ore = 0) => {
     const x = (cx + R()) * CELL, z = (cz + R()) * CELL, r = R() * 6.283, v = R(), i = q; if (Math.hypot(x, z) < 7.5) return;
-    const y = heightAt(x, z); if (y < .55) return; if (Math.abs(heightAt(x + 1.5, z) - y) > 1.5 || Math.abs(heightAt(x, z + 1.5) - y) > 1.5) return;
+    if (clear(x, z)) return; const y = heightAt(x, z); if (y < .55) return; if (Math.abs(heightAt(x + 1.5, z) - y) > 1.5 || Math.abs(heightAt(x, z + 1.5) - y) > 1.5) return;
     const gap = t === 'rock' ? 1.5 + sc : 3; for (const o of L) if (Math.hypot(o.x - x, o.z - z) < gap) return;
     L.push({ id: key + ',' + i, t, x, z, y: y - .1 * sc, sc, sy, r, v: ore ? ore + v * .9 : v * .98, ore, hit: 0 });
   };
@@ -80,10 +104,20 @@ export function grow(time) { let big = false; for (const p of plants) { const s 
 export const planted = () => plants;
 export function around(x, z, r, out = []) {
   out.length = 0; for (let a = Math.floor((x - r) / CELL); a <= Math.floor((x + r) / CELL); a++) for (let b = Math.floor((z - r) / CELL); b <= Math.floor((z + r) / CELL); b++) for (const o of cell(a, b)) if (Math.abs(o.x - x) < r && Math.abs(o.z - z) < r) out.push(o);
-  for (const o of plants) if (Math.abs(o.x - x) < r && Math.abs(o.z - z) < r) out.push(o); return out;
+  for (const o of plants) if (Math.abs(o.x - x) < r && Math.abs(o.z - z) < r) out.push(o);
+  const m = mineAt(x, z); if (m) for (const o of veins(m)) if (Math.abs(o.x - x) < r && Math.abs(o.z - z) < r) out.push(o); return out;
 }
-export const radius = o => (o.t === 'rock' ? .92 * o.sc : o.t === 'cactus' ? .3 * o.sc : .3 * o.sc);
-export const tall = o => (o.t === 'rock' ? 1.05 * o.sc * o.sy : o.t === 'cactus' ? 4.7 * o.sc : 5.5 * o.sc);
+// o que há dentro da mina: cave.js diz onde (evita que este arquivo dependa da malha)
+let digger = () => []; const lodes = new Map(); export const setVeins = f => { digger = f; };
+export const veins = s => { let L = lodes.get(s.id); if (!L) lodes.set(s.id, L = digger(s, (a, b) => hash(a + Math.round(s.x) * 7, b + Math.round(s.z) * 13))); return L; };
+export const radius = o => (o.t === 'rock' ? .92 * o.sc : o.t === 'cristal' ? .34 : o.t === 'cactus' ? .3 * o.sc : .3 * o.sc);
+export const tall = o => (o.t === 'rock' ? 1.05 * o.sc * o.sy : o.t === 'cristal' ? .8 : o.t === 'cactus' ? 4.7 * o.sc : 5.5 * o.sc);
 
-export const load = w => { SEED = w.seed | 0; edits = new Map(w.edits || []); gone = new Set(w.gone || []); plants = (w.plants || []).map(p => ({ ...p, hit: 0 })); cells.clear(); };
-export const dump = () => ({ seed: SEED, edits: [...edits].map(([k, v]) => [k, +v.toFixed(2)]), gone: [...gone], plants });
+// pieces: o que a pessoa já construiu. Num mundo antigo, os lugares novos desviam da casa dela
+export function load(w, pieces = []) {
+  SEED = w.seed | 0; edits = new Map(w.edits || []); gone = new Set(w.gone || []); plants = (w.plants || []).map(p => ({ ...p, hit: 0 })); cells.clear(); grid.clear(); zones.clear(); lodes.clear(); zi = 1e9; near0 = []; off = w.off || [];
+  const hits = s => pieces.some(p => Math.hypot(p.x - s.x, p.z - s.z) < s.r1 + 8);
+  if (w.start === undefined) { start = 0; for (let k = 0; k < 60; k++) { start = k; if (trio(k).every(s => !hits(s) && Math.hypot(s.x - LAKE[0], s.z - LAKE[1]) > s.r1 + 40)) break; } off = []; } else start = w.start;
+  near0 = trio(start); if (w.start === undefined && pieces.length) for (const p of pieces) for (const s of sites(p.x, p.z, 110)) if (s.id[0] !== '0' || s.id.includes(',')) if (hits(s) && !off.includes(s.id)) off.push(s.id); grid.clear(); zones.clear(); zi = 1e9; cells.clear();
+}
+export const dump = () => ({ seed: SEED, start, off, edits: [...edits].map(([k, v]) => [k, +v.toFixed(2)]), gone: [...gone], plants });

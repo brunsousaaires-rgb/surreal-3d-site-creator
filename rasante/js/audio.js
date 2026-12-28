@@ -1,4 +1,4 @@
-// Som sintetizado: machado, pedra, passos, porco, fogo, vento, pássaros e grilos. Nenhum arquivo de áudio.
+// Som sintetizado: machado, pedra, passos, bichos, fogo, vento, chuva, trovão, jet-ski, pássaros e grilos. Nenhum arquivo de áudio.
 export function makeAudio() {
   let ac = null, n = null, muted = false, bird = 3, crick = 1;
   function start() {
@@ -7,7 +7,8 @@ export function makeAudio() {
     const out = ac.createGain(); out.gain.value = muted ? 0 : .85; const cmp = ac.createDynamicsCompressor(); out.connect(cmp).connect(ac.destination);
     const buf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const loop = (type, f, q) => { const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; const g = ac.createGain(); g.gain.value = 0; s.connect(b).connect(g).connect(out); s.start(); return { b, g }; };
-    n = { out, buf, wind: loop('bandpass', 420, .6), fire: loop('bandpass', 900, .5) };
+    const hum = () => { const o = ac.createOscillator(), p = ac.createOscillator(), b = ac.createBiquadFilter(), g = ac.createGain(); o.type = p.type = 'sawtooth'; b.type = 'lowpass'; b.frequency.value = 420; g.gain.value = 0; o.connect(b); p.connect(b); b.connect(g).connect(out); o.start(); p.start(); return { o, p, b, g }; };
+    n = { out, buf, wind: loop('bandpass', 420, .6), fire: loop('bandpass', 900, .5), rain: loop('highpass', 1500, .4), jet: loop('bandpass', 700, .9), hum: hum() };
   }
   const set = (p, v, k = .3) => p.setTargetAtTime(v, ac.currentTime, k);
   // ruído curto filtrado: a base de toda pancada
@@ -22,11 +23,13 @@ export function makeAudio() {
     fall() { hit(900, 160, .9, .7, .6, 'lowpass', .02); tone(90, 34, .5, .6, 'sine'); for (let i = 0; i < 5; i++) hit(2600 - i * 300, 900, .08, .25, 2, 'bandpass', i * .06); }, crack() { for (let i = 0; i < 6; i++) hit(1900, 700, .05, .3, 3, 'bandpass', i * .07 + Math.random() * .04); tone(140, 70, .7, .12, 'sawtooth'); },
     step(k, run) { const v = run ? .13 : .08; if (k === 'neve') { hit(2200, 1200, .11, v, .8); hit(900, 500, .08, v * .6, .8, 'bandpass', .04); } else if (k === 'madeira') { hit(500, 180, .07, v * 1.7, 1.4); } else if (k === 'água') hit(900, 1900, .18, v * 1.2, 1); else hit(650, 260, .09, v * 1.3, .7); },
     pick() { tone(520, 880, .09, .12, 'triangle'); }, make() { hit(1400, 600, .06, .3, 1.5); hit(1300, 500, .06, .3, 1.5, 'bandpass', .12); tone(440, 660, .16, .12, 'triangle', .2); }, place() { hit(800, 220, .12, .5, 1); tone(150, 90, .12, .3); }, eat() { for (let i = 0; i < 3; i++) hit(1300, 500, .07, .2, 1.2, 'bandpass', i * .13); }, hurt() { tone(210, 110, .22, .3, 'sawtooth'); hit(500, 200, .15, .4); }, no() { tone(200, 150, .12, .1, 'square'); }, done() { [523, 659, 784].forEach((f, i) => tone(f, f, .35, .1, 'triangle', i * .09)); },
-    update(on, dt, { snow = 0, night = 0, fire = 0 }) {
-      if (!n) return; const t = ac.currentTime; set(n.wind.g.gain, on ? .012 + snow * .05 : 0); set(n.wind.b.frequency, 380 + snow * 240 + Math.sin(t * .4) * 120); set(n.fire.g.gain, on ? fire * (.035 + Math.random() * .05) : 0, .04); if (!on) return;
+    thunder(v = .5) { hit(260, 38, 3.2, v, .5, 'lowpass'); hit(900, 90, .5, v * .5, .6, 'lowpass', .04); hit(140, 40, 2.4, v * .7, .6, 'lowpass', .7); },
+    update(on, dt, { snow = 0, night = 0, fire = 0, rain = 0, dry = false, under = 0, ski = -1, turbo = 0 }) {
+      if (!n) return; const t = ac.currentTime, sk = on && ski >= 0; set(n.rain.g.gain, on ? rain * (1 - under) * (dry ? .035 : .06) : 0, .5); set(n.rain.b.frequency, dry ? 600 : 1500); set(n.hum.g.gain, sk ? .035 + turbo * .02 : 0, .15); set(n.jet.g.gain, sk ? .02 + Math.min(1, ski / 30) * .06 + turbo * .05 : 0, .15); if (sk) { const f = 58 + ski * 3.4 + turbo * 22; set(n.hum.o.frequency, f, .08); set(n.hum.p.frequency, f * 1.507, .08); set(n.hum.b.frequency, 300 + ski * 28, .1); set(n.jet.b.frequency, 500 + ski * 45, .1); }
+      if (on && under > .5 && Math.random() < dt * .5) tone(1500 + Math.random() * 900, 700, .09, .05, 'sine'); set(n.wind.g.gain, on ? (.012 + snow * .05) * (1 - under * .7) : 0); set(n.wind.b.frequency, 380 + snow * 240 + Math.sin(t * .4) * 120); set(n.fire.g.gain, on ? fire * (.035 + Math.random() * .05) : 0, .04); if (!on) return;
       if (fire > .1 && Math.random() < dt * 5) hit(2600, 1500, .02, fire * .25, 3);
-      if ((bird -= dt) < 0) { bird = 2.5 + Math.random() * 8; if (night < .3 && snow < .5) { const f = 2100 + Math.random() * 1500, k = 2 + Math.random() * 4 | 0; for (let i = 0; i < k; i++) tone(f * (1 + Math.random() * .2), f * (.8 + Math.random() * .5), .09, .014, 'sine', i * .13); } }
-      if ((crick -= dt) < 0) { crick = .7 + Math.random() * .7; if (night > .6 && snow < .4) for (let i = 0; i < 4; i++) tone(4300, 4250, .035, .008, 'sine', i * .055); }
+      if ((bird -= dt) < 0) { bird = 2.5 + Math.random() * 8; if (night < .3 && snow < .5 && rain < .3 && under < .5) { const f = 2100 + Math.random() * 1500, k = 2 + Math.random() * 4 | 0; for (let i = 0; i < k; i++) tone(f * (1 + Math.random() * .2), f * (.8 + Math.random() * .5), .09, .014, 'sine', i * .13); } }
+      if ((crick -= dt) < 0) { crick = .7 + Math.random() * .7; if (night > .6 && snow < .4 && rain < .3 && under < .5) for (let i = 0; i < 4; i++) tone(4300, 4250, .035, .008, 'sine', i * .055); }
     },
   };
 }

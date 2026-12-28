@@ -1,6 +1,6 @@
 import * as T from '../vendor/three.module.min.js';
 import { COMMON } from './glsl.js';
-import { heightAt, editAt, noise } from './world.js';
+import { heightAt, editAt, noise, sites, toWorld } from './world.js';
 
 const VERT = /* glsl */`
 attribute float aDig; varying vec3 vP,vN; varying float vD;
@@ -8,8 +8,14 @@ void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; vN=normal; vD=aDig;
 
 const FRAG = COMMON + /* glsl */`
 uniform sampler2D uAoMap; uniform vec4 uAoWin; uniform float uReflect; uniform sampler2D uGrav; uniform float uPar; varying vec3 vP,vN; varying float vD;
+#ifdef BOCA
+void mouth(){ if(uMine.w<1.5) return; vec2 d=vP.xz-uMine.xy; vec2 l=vec2(d.x*uMineR.x-d.y*uMineR.y,d.x*uMineR.y+d.y*uMineR.x); float y=vP.y-uMine.z; if(l.y>(y<.3?-31.9:-33.)&&l.y<-26.&&length(vec2(l.x,(y-1.24)*.92))<1.58) discard; } // boca da mina
+#endif
 float gr0(float y){ return .10*smoothstep(3.,9.,y); }
 void main(){
+  #ifdef BOCA
+  mouth();
+  #endif
   vec3 V=cameraPosition-vP; float dist=length(V); V/=dist; vec2 w=vP.xz;
   float bio=bioAt(w);
   vec4 n0=texture(uNoise,w*.0117), n1=texture(uNoise,w*.053+.31), n2=texture(uNoise,w*.29);
@@ -45,6 +51,8 @@ void main(){
   float wet=shore*(1.-sn); earth*=1.-.6*max(wet,hum*.35*(1.-gr));
   float ro=mix(mix(.95,.70,gk),.2,smoothstep(.45,1.,wet)); ro=mix(ro,.6,hum*.4*(1.-gr));
   float cav=mix(1.,mix(mix(.62,1.,smoothstep(.15,.6,hD)),mix(.38,1.,smoothstep(.05,.5,hG)),gk),smoothstep(60.,15.,dist));
+  // chuva: a terra escurece e a água para nas partes baixas
+  float pud=0.; if(uWet>.01){ float dr=uWet*(1.-sn); pud=dr*smoothstep(.50,.40,n0.r*.45+n1.r*.35+hD*.22)*smoothstep(.09,.03,slope)*(1.-gr*.6); earth*=1.-.42*dr; ro=mix(ro,.5,dr*.6); earth=mix(earth,earth*.45,pud); ro=mix(ro,.05,pud); }
   // NEVE
   vec3 snow=vec3(.83,.875,.94)*(.93+.1*n1.r);
   vec3 alb=mix(earth,snow,sn); ro=mix(ro,.68,sn);
@@ -54,7 +62,7 @@ void main(){
   if(uReflect<.5){
     vec4 a=texture(uNorm,w*.043)*2.-1., b=dist<110.?texture(uNorm,g0*.21+.4)*2.-1.:vec4(0.);
     vec2 nn=mix(mix(a.xy*.34+b.xy*.62,a.xy*.25+(gt.xy*2.-1.)*1.15,gk)*(1.-.6*wet)*(1.-.35*mo),a.zw*.62+b.zw*.34,sn)*(.35+.65*near)*uFx[1];
-    N=normalize(N0+vec3(-nn.x,0.,-nn.y));
+    N=normalize(N0+vec3(-nn.x,0.,-nn.y)*(1.-pud*.93)); N=normalize(mix(N,vec3(0.,1.,0.),pud*.8));
   }
   // 1. sem ruído, tudo é papel branco
   alb=mix(vec3(.80,.80,.79),alb,uFx[0]); ro=mix(.9,ro,uFx[0]);
@@ -74,7 +82,7 @@ void main(){
 // Cada quadrado novo é calculado algumas linhas por quadro, e o antigo só sai de cena quando o novo está pronto.
 const N = 32, ROOT = 256, FARR = 880;
 export function makeTerrain(U, scene) {
-  const mat = new T.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG });
+  const mat = new T.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG }), matB = new T.ShaderMaterial({ defines: { BOCA: 1 }, uniforms: U, vertexShader: VERT, fragmentShader: FRAG }); // só o quadrado que tem a boca de uma mina paga pelo recorte
   const n1 = N + 1, idx = [], edge = []; // edge: contorno, para a saia que esconde frestas
   for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const a = i * n1 + j, b = a + 1, c = a + n1, d = c + 1; if ((i + j) & 1) idx.push(a, c, b, b, c, d); else idx.push(a, c, d, a, d, b); }
   for (let j = 0; j < N; j++) edge.push(j); for (let i = 0; i < N; i++) edge.push(i * n1 + N); for (let j = N; j > 0; j--) edge.push(N * n1 + j); for (let i = N; i > 0; i--) edge.push(i * n1);
@@ -92,7 +100,7 @@ export function makeTerrain(U, scene) {
     }
     const drop = st * 1.6 + .3; for (let e = 0; e < E; e++) { const a = edge[e] * 3, b = (n1 * n1 + e) * 3; for (let c = 0; c < 3; c++) { p[b + c] = p[a + c]; q[b + c] = q[a + c]; } p[b + 1] -= drop; d[n1 * n1 + e] = d[edge[e]]; }
     for (const a of ['position', 'normal', 'aDig']) g.attributes[a].needsUpdate = true;
-    g.boundingSphere.center.set(n.sz / 2, (lo + hi) / 2, n.sz / 2); g.boundingSphere.radius = Math.hypot(n.sz * .708, (hi - lo) / 2 + drop); m.matrix.makeTranslation(n.x, 0, n.z); m.matrixWorldNeedsUpdate = true; n.m = m; n.min = lo;
+    g.boundingSphere.center.set(n.sz / 2, (lo + hi) / 2, n.sz / 2); g.boundingSphere.radius = Math.hypot(n.sz * .708, (hi - lo) / 2 + drop); m.matrix.makeTranslation(n.x, 0, n.z); m.matrixWorldNeedsUpdate = true; n.m = m; n.min = lo; m.material = n.sz <= 64 && sites(n.x + n.sz / 2, n.z + n.sz / 2, n.sz + 40).some(s => { if (s.t !== 'mina') return false; const [x, z] = toWorld(s, 0, -29.5); return x > n.x - 4 && x < n.x + n.sz + 4 && z > n.z - 4 && z < n.z + n.sz + 4; }) ? matB : mat;
   }
   const dist = (n, x, z) => Math.hypot(Math.max(n.x - x, 0, x - n.x - n.sz), Math.max(n.z - z, 0, z - n.z - n.sz));
   function visit(n, x, z, out) { // devolve se cobriu a área

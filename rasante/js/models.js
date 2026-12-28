@@ -3,6 +3,7 @@ import { COMMON } from './glsl.js';
 
 import { M, make, sweep, spline, limb, boulder, rings, rbox, noise3, clamp01, mix } from './sculpt.js';
 import { buildTools, buildHand, buildPig } from './hero.js';
+import { buildExtras, EXTRA } from './extras.js';
 
 // Peças da casa e itens do chão. Tudo sai de sculpt.js: tábuas de canto gasto, toras com casca, pedras de quebra natural.
 export { buildHand, buildPig };
@@ -64,28 +65,32 @@ function meat(S, a, b, ro) { S.add(sweep(t => [0, .1, mix(-.1, .12, t)], (t, q) 
 
 export function buildModels() {
   const g = {}; for (const k in PIECES) { sd = 5; g[k] = PIECES[k](); } for (const k in small) { sd = 5; g[k] = small[k](); }
-  return Object.assign(g, buildTools());
+  for (const k of EXTRA) g[k] = buildExtras(k); return Object.assign(g, buildTools());
 }
 
 const VS = /* glsl */`attribute vec3 color; attribute vec4 aMat,aI; attribute vec2 aBone;
 mat2 r2(float a){ float c=cos(a),s=sin(a); return mat2(c,s,-s,c); }
-void pose(inout vec3 p,inout vec3 n){ // aI = fase do passo, força do passo, cabeça; só o porco tem osso. A parte quebrada do osso é o peso
-  int b=int(aBone.x); if(b==0) return; float w=min(1.,fract(aBone.x)*1.03); vec3 p0=p,n0=n;
-  if(b<5){ float s=sin(aI.x+(b==1||b==4?0.:3.1416)), a=s*aI.y; vec3 o=vec3(p.x,.47,b<3?-.3:.4); p.yz=r2(a)*(p.yz-o.yz)+o.yz; n.yz=r2(a)*n.yz; p.y+=max(0.,cos(aI.x+(b==1||b==4?0.:3.1416)))*aI.y*.09*smoothstep(.4,.1,p0.y); }
-  else if(b<7){ vec3 o=vec3(0.,.6,-.38); float a=-aI.z+sin(aI.x*2.)*aI.y*.12; p.yz=r2(a)*(p.yz-o.yz)+o.yz; n.yz=r2(a)*n.yz; if(b==6) p.y+=sin(aI.x*2.+1.)*aI.y*.02; }
-  else p.x+=sin(uTime*7.+aI.x)*.02*smoothstep(.58,.75,p.z)*3.;
+uniform vec4 uRig,uRig2; attribute vec3 aJ; // aJ: braço direito, braço esquerdo e pernas dobradas; só gente usa
+void pose(inout vec3 p,inout vec3 n){ // aI = fase do passo, força do passo, cabeça. A parte quebrada do osso é o peso
+  int b=int(aBone.x); if(b==0) return; float w=min(1.,fract(aBone.x)*1.03); vec3 p0=p,n0=n; bool two=uRig2.w>.5;
+  if(b<5){ bool fr=b<3; vec2 o=fr?uRig.xy:uRig.zw; float ph=aI.x+(b==1||b==4?0.:3.1416), a=sin(ph)*aI.y, up=max(0.,cos(ph))*aI.y, kn=uRig2.z;
+    if(two&&!fr) a=a*.8+(b==4?aJ.x:aJ.y);
+    if(kn>.01&&(fr||!two)){ float q=-(up*1.3+(two?aJ.z*1.15:0.))*smoothstep(kn+.07,kn-.07,p0.y); p.yz=r2(q)*(p.yz-vec2(kn,o.y))+vec2(kn,o.y); n.yz=r2(q)*n.yz; if(two) a+=aJ.z; }
+    p.yz=r2(a)*(p.yz-o)+o; n.yz=r2(a)*n.yz; if(kn<.01) p.y+=up*.09*smoothstep(.4,.1,p0.y); }
+  else if(b<7){ vec2 o=uRig2.xy; float a=-aI.z+(two?0.:sin(aI.x*2.)*aI.y*.12); p.yz=r2(a)*(p.yz-o)+o; n.yz=r2(a)*n.yz; if(b==6) p.y+=sin(aI.x*2.+1.)*aI.y*.02; }
+  else p.x+=sin(uTime*(3.+uRig.x*3.)+aI.x)*.16*max(0.,p.z-uRig.w-.08);
   p=mix(p0,p,w); n=normalize(mix(n0,n,w)); }
 `;
 // aI.w: 0 normal, 1 peça (junta neve), 2 na mão, 3 e 4 projeção válida e inválida, 5+ clarão de pancada
 export function objMaterials(U) {
-  const mat = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: U,
+  const PIG = { uRig: { value: new T.Vector4(.47, -.3, .47, .4) }, uRig2: { value: new T.Vector4(.6, -.38, 0, 0) } }, P1 = { side: T.DoubleSide, uniforms: { ...U, ...PIG },
     vertexShader: 'uniform float uTime;\n' + VS + `varying vec3 vP,vN,vC,vO,vON; varying vec4 vM; varying vec3 vW;
 void main(){ vec3 p=position,n=normal; pose(p,n); vO=position; vON=normal; vC=color; vM=aMat; vW=vec3(aI.w,aBone.y,fract(length(instanceMatrix[0].xyz)*43.7)); vec4 w=modelMatrix*instanceMatrix*vec4(p,1.); vP=w.xyz; vN=mat3(modelMatrix)*mat3(instanceMatrix)*n; gl_Position=projectionMatrix*viewMatrix*w; if(vW.x>1.5&&vW.x<2.5) gl_Position.z=gl_Position.z*.08-.92*gl_Position.w; }`,
     fragmentShader: COMMON + /* glsl */`varying vec3 vP,vN,vC,vO,vON; varying vec4 vM; varying vec3 vW;
 // relevo a partir de uma altura em escala de objeto, projetada pelos três lados
 vec4 tri(vec3 p,vec3 w){ return texture(uNoise,p.yz)*w.x+texture(uNoise,p.zx+.37)*w.y+texture(uNoise,p.xy+.71)*w.z; }
 void main(){
-  vec3 N=normalize(vN), V=normalize(cameraPosition-vP); if(dot(N,V)<0.) N=-N; vec3 a=vC; float ro=vM.x, me=vM.y, ao=vW.y; int k=int(vM.w+.5); float bu=uFx[1];
+  vec3 N=normalize(vN), V=normalize(cameraPosition-vP); if(dot(N,V)<0.) N=-N; vec3 a=vC; float ro=vM.x, me=vM.y, em=vM.z, ao=vW.y; int k=int(vM.w+.5); float bu=uFx[1]; if(k>12&&k<16){ me=0.; em=0.; }
   bool ghost=vW.x>2.5&&vW.x<4.5; if(ghost&&mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y),2.)<.5) discard;
   vec3 bw=abs(vON); bw=bw*bw*bw; bw/=bw.x+bw.y+bw.z+1e-4;
   if(k>=1&&k<=3){ // tábua e tora: veio ao longo do eixo, com poro e risco
@@ -106,30 +111,53 @@ float s=k==9?5.5:1.3; vec4 n=tri(vO*s+vC.r*3.,bw), m=tri(vO*s*3.1,bw), g=tri(vO*
     a+=pow(1.-max(dot(N,V),0.),3.)*f.a*.10*(1.-sp*.6); // pelo contra a luz
   } else if(k==6){ // pano e couro cru: trama cruzada
     vec3 q=vO*vec3(1.,1.,.55)*430.; float w=(sin(q.x+q.y)*sin(q.z-q.y)); float nr=smoothstep(3.,.8,length(cameraPosition-vP)); vec4 n=tri(vO*3.,bw), f=tri(vO*11.,bw); a*=(.72+.36*n.r+.22*f.a)*(1.+.13*w*nr); ro=min(1.,ro+.1); N=normalize(N+((vec3(f.r,n.a,f.a)-.5)*.5+vec3(w,-w,w)*.10*nr)*bu); }
-  float sn=vW.x>.5&&vW.x<1.5?bioAt(vP.xz)*smoothstep(.62,.85,N.y+(texture(uNoise,vP.xz*.5).r-.5)*.4)*step(0.,vN.y):0.; a=mix(a,vec3(.84,.88,.95),sn*.93); ro=mix(ro,.72,sn);
+  else if(k==17){ float v=vW.z; vec4 n=tri(vO*4.,bw); vec2 q=vec2(vO.x+vO.z,vO.y)*24.; float w=step(.72,fract(q.x))*.5+step(.72,fract(q.y))*.5; vec3 t=v<.25?vec3(1.):v<.5?vec3(.30,1.6,5.2):v<.75?vec3(.42,2.6,1.4):vec3(1.25,3.4,1.3); a*=t*(.75+.4*n.r)*(1.-.5*w); } // camisa xadrez: cada pessoa tem uma cor
+  else if(k==18){ float f=pow(1.-max(dot(N,V),0.),2.); vec4 n=tri(vO*6.,bw); a*=.5+.6*n.a; em*=.35+.5*f+.35*n.r+.12*sin(uTime*1.3+vP.x); ro=.08+.12*n.a; }
+  else if(k==19){ // onça: rosetas
+    vec2 g=(bw.x>.45?vO.zy:bw.y>.45?vO.zx:vO.xy)*vec2(12.,14.), i=floor(g); float r=1.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 c=i+vec2(x,y); float h=fract(sin(dot(c,vec2(127.1,311.7)))*43758.5); vec2 d=c+.5+(vec2(h,fract(h*57.))-.5)*.5-g; float l=length(d)+(texture(uNoise,g*.11).a-.5)*.3; r=min(r,min(abs(l-.31)+step(.86,h)*.0,l+.1)); }
+    vec4 f=texture(uNoise,vec2(vO.z*2.6,(vO.y+abs(vO.x))*15.)); a=mix(a*(.8+.4*f.a),vec3(.03,.02,.014),smoothstep(.17,.09,r)*.95); N=normalize(N+(vec3(f.a,f.a,f.r)-.5)*.3*bu); }
+  else if(k>=12&&k<=15){
+    float ds=length(cameraPosition-vP), h=0.; vec2 q=vec2(vM.z,vM.y); vec4 n,m; if(k==12){ n=tri(vO*.31,bw); m=tri(vO*.95,bw); } else { n=texture(uNoise,q*1.1+.2); m=texture(uNoise,q*3.7); } // na parede, a posição nela basta e custa um terço
+    if(k==12){ // rocha da caverna: camadas, fissuras, piso de terra batida e manchas úmidas
+      vec4 g=tri(vO*2.7,bw); float st=texture(uNoise,vec2(.31,vO.y*.11+n.r*.12)).r, fl=smoothstep(.55,.85,vON.y), cr=smoothstep(0.,.45,m.b); a=mix(vec3(.205,.150,.118),vec3(.36,.285,.225),st)*(.45+.6*g.a+.35*m.r)*mix(.5,1.,cr); a=mix(a,vec3(.30,.185,.115)*(.45+.75*g.a),fl*.85);
+      float wt=smoothstep(.58,.78,n.a*.6+m.r*.45); a*=1.-.45*wt; ro=mix(mix(.92,.8,g.r),.24,wt); ao*=mix(.6,1.,cr); h=(m.r*.09+g.a*.035)*(1.-fl*.6)+cr*.03;
+    } else if(k==13){ // alvenaria: blocos desencontrados, junta funda, musgo e escorrido
+      float R=floor(q.y/.40); vec2 c=vec2(.72,.40), p=vec2(q.x+mod(R,2.)*.36+fract(sin(R*12.9)*43.7)*.25,q.y), id=floor(p/c), u=p-id*c, e=min(u,c-u); float rn=fract(sin(dot(id,vec2(127.1,311.7)))*43758.5), j=smoothstep(.006,.05,min(e.x,e.y)+(m.a-.5)*.04);
+      a*=(.58+.5*rn)*(.45+.55*m.a+.45*n.r)*mix(vec3(1.06,.99,.90),vec3(.94,1.,1.06),fract(rn*7.)); a*=mix(.34,1.,j); a*=1.-.35*smoothstep(.55,.8,texture(uNoise,vec2(q.x*.21,q.y*.022)).r); ao*=mix(.55,1.,j); h=j*.045+m.a*.02+rn*.012;
+      float mo=smoothstep(.52,.74,n.r*.55+m.r*.3+smoothstep(2.4,0.,q.y)*.22*(1.-abs(vON.y))+max(vON.y,0.)*.10)*(1.-bioAt(vP.xz)); a=mix(a,vec3(.075,.105,.030)*(.5+m.a),mo*.8);
+    } else if(k==14){ // reboco caiado que descasca e mostra o tijolo de adobe
+      vec4 big=texture(uNoise,q*vec2(.113,.171)+vP.xz*.0031), md=texture(uNoise,q*vec2(.37,.43)+.4); float br=smoothstep(.0,.035,big.r*.55+big.a*.35+md.r*.28+(m.a-.5)*.10+smoothstep(1.,0.,q.y)*.16-.745), R=floor(q.y/.13); vec2 c=vec2(.36,.13), p=vec2(q.x+mod(R,2.)*.18,q.y), id=floor(p/c), u=p-id*c, e=min(u,c-u); float rn=fract(sin(dot(id,vec2(127.1,311.7)))*43758.5), j=smoothstep(.003,.022,min(e.x,e.y)+(m.a-.5)*.012); vec3 ad=vec3(.33,.155,.085)*(.6+.55*rn)*(.6+.5*m.a)*mix(.45,1.,j);
+      a*=(.78+.22*n.a+.14*m.r)*(1.-.30*smoothstep(.5,.8,texture(uNoise,vec2(q.x*.3,q.y*.03)).r)); a=mix(a,vec3(.36,.185,.105),smoothstep(1.3,.0,q.y+(md.r-.5)*1.4)*.6); a=mix(a,ad,br); ro=.93; h=(1.-br)*.028+br*j*.012+m.a*.006; ao*=1.-.3*br*(1.-j);
+    } else { // telha de barro: canais alternados, cada fiada cobre a de baixo
+      float R=floor(q.y/.34), C2=floor(q.x/.21), rn=fract(sin(dot(vec2(C2,R),vec2(127.1,311.7)))*43758.5), u=fract(q.x/.21), v=fract(q.y/.34), w=sin(u*PI); h=w*.05+v*.018; a*=(.55+.65*rn)*(.6+.5*m.a)*mix(.32,1.,smoothstep(.1,.55,w))*mix(.55,1.,smoothstep(0.,.12,v)); a=mix(a,vec3(.16,.155,.10)*(.6+m.a),smoothstep(.52,.72,n.r*.6+m.r*.45)*.6); ao*=mix(.55,1.,w); }
+    float fd=smoothstep(k==12?60.:46.,8.,ds)*bu; if(fd>.01){ vec3 dx=dFdx(vP), dy=dFdy(vP), r1=cross(dy,N), r2=cross(N,dx); float det=dot(dx,r1); N=normalize(abs(det)*N-sign(det)*(dFdx(h)*r1+dFdy(h)*r2)*fd*1.4); }
+  }
+  float sn=vW.x>.5&&vW.x<1.5?bioAt(vP.xz)*(1.-cavern(vP))*smoothstep(.62,.85,N.y+(texture(uNoise,vP.xz*.5).r-.5)*.4)*step(0.,vN.y):0.; a=mix(a,vec3(.84,.88,.95),sn*.93); ro=mix(ro,.72,sn);
   a=mix(vec3(.8),a,uFx[0]); if(ghost) a=vW.x<3.5?vec3(.25,.75,.3):vec3(.85,.12,.06);
   float sh=shadowAt(vP,N); if(vW.x>.5&&vW.x<1.5) ao*=mix(.6,1.,smoothstep(-.02,.4,vO.y));
   sh*=mix(1.,smoothstep(.12,.62,ao),uFx[3]*.65); // sombra de contato: a dobra também perde o sol
-  vec3 c=lit(vP,N,V,a,ro,me,ao,sh,k==11?.42:k==7?.10:k==5?.22:k==6?.12:0.,k==11?vec3(.78,.27,.17):k==5||k==7?vec3(.75,.2,.11):a)+vC*vM.z*(.8+.2*sin(uTime*9.+vP.x*7.));
+  vec3 c=lit(vP,N,V,a,ro,me,ao,sh,k==11?.42:k==7?.10:k==5?.22:k==6?.12:0.,k==11?vec3(.78,.27,.17):k==5||k==7?vec3(.75,.2,.11):a)+vC*em*(.8+.2*sin(uTime*9.+vP.x*7.));
   if(vW.x>=5.) c=mix(c,vec3(2.6,.35,.2),(vW.x-5.)*.6); if(ghost) c=a*1.5;
   if(vW.x>1.5&&vW.x<2.5) c+=a*(1.-me*.5)*env(normalize(N+V),6.)*ao*.55; // o corpo e o chão devolvem luz para a mão
   gl_FragColor=vec4(applyFog(c,vP),vW.x>1.5&&vW.x<2.5?0.:1.);
-}` });
-  const dep = new T.ShaderMaterial({ side: T.DoubleSide, colorWrite: false, uniforms: { uTime: U.uTime }, vertexShader: 'uniform float uTime;\n' + VS + 'void main(){ vec3 p=position,n=normal; pose(p,n); gl_Position=projectionMatrix*viewMatrix*modelMatrix*instanceMatrix*vec4(p,1.)+vec4(0.,0.,0.,0.*(color.x+aMat.x+aBone.y)); }', fragmentShader: 'void main(){ gl_FragColor=vec4(1.); }' });
-  return { mat, dep };
+}` };
+  const P2 = { side: T.DoubleSide, colorWrite: false, uniforms: { uTime: U.uTime, ...PIG }, vertexShader: 'uniform float uTime;\n' + VS + 'void main(){ vec3 p=position,n=normal; pose(p,n); gl_Position=projectionMatrix*viewMatrix*modelMatrix*instanceMatrix*vec4(p,1.)+vec4(0.,0.,0.,0.*(color.x+aMat.x+aBone.y)); }', fragmentShader: 'void main(){ gl_FragColor=vec4(1.); }' };
+  const mk = R => ({ mat: new T.ShaderMaterial({ ...P1, uniforms: { ...U, ...R } }), dep: new T.ShaderMaterial({ ...P2, uniforms: { uTime: U.uTime, ...R } }) });
+  // cada bicho tem suas juntas: mesmo programa, só mudam dois valores
+  return { ...mk(PIG), rig: g => mk({ uRig: { value: new T.Vector4(...g.rig) }, uRig2: { value: new T.Vector4(...g.rig2) } }) };
 }
 const share = g => { const o = new T.BufferGeometry(); o.index = g.index; for (const k in g.attributes) o.attributes[k] = g.attributes[k]; return o; };
 export { share };
 // Um lote desenha muitas cópias da mesma peça de uma vez
 export class Batch {
   constructor(geo, mats, cap, scene, shadowScene) {
-    this.cap = cap; this.geo = share(geo); this.ai = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4); this.geo.setAttribute('aI', this.ai);
+    this.cap = cap; this.geo = share(geo); this.ai = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4); this.geo.setAttribute('aI', this.ai); if (geo.rig2?.[3] === 1) { this.aj = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3); this.geo.setAttribute('aJ', this.aj); }
     const mk = (mat, sc) => { const m = new T.InstancedMesh(this.geo, mat, cap); m.frustumCulled = false; m.count = 0; m.visible = false; sc.add(m); return m; };
     this.m = mk(mats.mat, scene); this.d = shadowScene ? mk(mats.dep, shadowScene) : null; if (this.d) this.d.instanceMatrix = this.m.instanceMatrix; this.n = 0;
   }
   begin() { this.n = 0; }
-  put(mx, a = 0, b = 0, c = 0, w = 0) { if (this.n >= this.cap) return; mx.toArray(this.m.instanceMatrix.array, this.n * 16); this.ai.array.set([a, b, c, w], this.n * 4); this.n++; }
-  end() { const n = this.n; this.m.count = n; this.m.visible = n > 0; if (this.d) { this.d.count = n; this.d.visible = n > 0; } if (!n) return; for (const [a, k] of [[this.m.instanceMatrix, 16], [this.ai, 4]]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * k); a.needsUpdate = true; } }
+  put(mx, a = 0, b = 0, c = 0, w = 0, j) { if (this.n >= this.cap) return; if (this.aj) this.aj.array.set(j || [0, 0, 0], this.n * 3); mx.toArray(this.m.instanceMatrix.array, this.n * 16); this.ai.array.set([a, b, c, w], this.n * 4); this.n++; }
+  end() { const n = this.n; this.m.count = n; this.m.visible = n > 0; if (this.d) { this.d.count = n; this.d.visible = n > 0; } if (!n) return; for (const [a, k] of [[this.m.instanceMatrix, 16], [this.ai, 4], ...(this.aj ? [[this.aj, 3]] : [])]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * k); a.needsUpdate = true; } }
 }
 
 // Fogo: chamas de ruído em cartões virados para a câmera
@@ -143,8 +171,9 @@ export function makeFire(U, scene) {
 }
 
 // Ícones: cada item é fotografado uma vez numa folha única, usada pela mochila e pela barra
+export const ICN = 9;
 export function makeIcons(renderer, models, noise, list) {
-  const S = 128, N = 8, rt = new T.WebGLRenderTarget(S * N, S * N, { depthBuffer: true, samples: 4 }), sc = new T.Scene(), cam = new T.OrthographicCamera(-1, 1, 1, -1, .1, 20); cam.position.set(2.4, 2.1, 3.4); cam.lookAt(0, 0, 0);
+  const S = 112, N = ICN, rt = new T.WebGLRenderTarget(S * N, S * N, { depthBuffer: true, samples: 4 }), sc = new T.Scene(), cam = new T.OrthographicCamera(-1, 1, 1, -1, .1, 20); cam.position.set(2.4, 2.1, 3.4); cam.lookAt(0, 0, 0);
   const mat = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { uNoise: { value: noise } }, vertexShader: 'attribute vec3 color; attribute vec4 aMat; attribute vec2 aBone; varying vec3 n,c,o; varying vec4 m; varying float ao; void main(){ ao=aBone.y; n=normalize(mat3(modelMatrix)*normal); c=color; m=aMat; o=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: 'uniform sampler2D uNoise; varying vec3 n,c,o; varying vec4 m; varying float ao; void main(){ vec3 N=normalize(n), V=normalize(vec3(2.4,2.1,3.4)); if(dot(N,V)<0.) N=-N; float k=m.w>9.5?0.:m.w; vec2 g=k<1.5?vec2(o.x,o.y+o.z*1.3):k<2.5?vec2(o.y,o.x+o.z*1.3):vec2(o.z,o.x+o.y); float t=k>.5&&k<3.5?.55+.9*texture2D(uNoise,vec2(g.x*.11+c.r*9.,g.y*1.7)).r:k>3.5?.7+.6*texture2D(uNoise,(o.xz+o.y)*1.3).a:1.; vec3 a=c*t*(.35+.65*ao); float l=max(dot(N,normalize(vec3(.5,.9,.45))),0.), r=max(dot(N,normalize(vec3(-.8,.2,.3))),0.); float s=pow(max(dot(N,normalize(normalize(vec3(.5,.9,.45))+V)),0.),mix(8.,60.,1.-m.x)); vec3 f=a*(.34+vec3(1.45,1.32,1.12)*l+vec3(.3,.4,.6)*r)+s*mix(.06,.9,m.y)*mix(vec3(1.),c,m.y)+c*m.z; f=f/(1.+f*.35); gl_FragColor=vec4(pow(f,vec3(1./2.2)),1.); }' });
   const mesh = new T.Mesh(undefined, mat); sc.add(mesh); const q = new T.Matrix4(); renderer.setRenderTarget(rt); renderer.setClearColor(0, 0); renderer.clear(); renderer.autoClear = false; const at = {};
