@@ -48,8 +48,8 @@ node test/ui.cjs         # interface no Chromium (precisa do Playwright)
 ANDROID_HOME=… ./build-apk.sh   # sai em build/apk/twb.apk
 ```
 
-O workflow `twb-ci.yml` roda os testes, monta o APK e faz o teste de ponta a ponta em emuladores
-(Android 12 e 16). Em aparelhos mais antigos (a partir do 10) é preciso ter o *Android System WebView*
+O workflow `twb-ci.yml` roda os testes, monta o APK e faz o teste de ponta a ponta num emulador
+Android 16. (No 12 o app também mediu e aplicou, mas o `uiautomator` de lá não lê a tela até o fim.) Em aparelhos mais antigos (a partir do 10) é preciso ter o *Android System WebView*
 atualizado; se não estiver, o app avisa. O APK é assinado com uma chave de teste que está no repositório
 (`twb-teste.keystore`): serve para instalar versões novas por cima, não para publicar em loja.
 

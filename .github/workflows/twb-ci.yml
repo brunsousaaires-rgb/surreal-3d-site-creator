@@ -40,7 +40,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 31, image: google_apis }
           - { api: 36, image: google_apis }
     steps:
       - uses: actions/checkout@v4
