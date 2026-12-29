@@ -210,6 +210,7 @@ function nativo() {
     assert.equal(await txt('#res-gm'), 'G1')
     await p.tap('[data-ir=camera]')
     assert.match(await txt('#cor-texto'), /pela calibração/)
+    assert.equal(await txt('#cam-msg'), '')
     await shot('14-camera-calibrada')
     await p.tap('#calibrar') // desistir volta para a aba Câmera
     await p.tap('#guia button')

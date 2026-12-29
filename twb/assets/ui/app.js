@@ -454,6 +454,7 @@ $('#conectar').onclick = () => {
   Native.connect(senha)
 }
 $('#calibrar').onclick = () => {
+  $('#cam-msg').textContent = ''
   st.res = null
   st.calibrando ||= 'mirar'
   vai('medir')
