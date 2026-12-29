@@ -1,0 +1,253 @@
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * ZV-E10 simulada (PTP/IP). Imita o que complica a vida real: valores que só mudam um instante
+ * depois da resposta, Kelvin bloqueado fora do modo Temp./filtro, bytes picados e pings.
+ */
+class FakeCamera {
+    final ServerSocket server;
+    final List<String> writes = Collections.synchronizedList(new ArrayList<String>());
+    volatile int wb = 0x0002; // AWB
+    volatile int kelvin = 5500;
+    volatile int gm = 0xC0;
+    volatile int ab = 0xC0 + 8;
+    volatile int dest = 0x0011;
+    volatile int delayMs = 120;
+    volatile boolean locked; // aceita e ignora, como em Auto inteligente
+    volatile boolean pcRemote = true;
+    volatile boolean requirePairing;
+    volatile boolean noTint;
+    volatile boolean verbose;
+    volatile int busyReplies;
+    volatile int pongs;
+    volatile boolean closedCleanly;
+    private volatile Socket cmd;
+    private volatile Socket evt;
+    private int phase;
+
+    FakeCamera(int port) throws IOException {
+        server = new ServerSocket(port, 10, InetAddress.getByName("127.0.0.1"));
+        Thread t = new Thread(() -> {
+            while (!server.isClosed()) {
+                try {
+                    Socket s = server.accept();
+                    Thread c = new Thread(() -> serve(s));
+                    c.setDaemon(true);
+                    c.start();
+                } catch (IOException e) {
+                    return;
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+    }
+
+    int port() {
+        return server.getLocalPort();
+    }
+
+    void drop() throws IOException {
+        if (cmd != null) cmd.close();
+        if (evt != null) evt.close();
+    }
+
+    static class W {
+        final ByteArrayOutputStream o = new ByteArrayOutputStream();
+
+        W n(long v, int size) {
+            for (int i = 0; i < size; i++) o.write((int) (v >> (8 * i)));
+            return this;
+        }
+
+        W str(String s) {
+            n(s.length() + 1, 1);
+            for (char c : (s + "\0").toCharArray()) n(c, 2);
+            return this;
+        }
+
+        W arr(int... v) {
+            n(v.length, 4);
+            for (int x : v) n(x, 2);
+            return this;
+        }
+
+        W raw(byte[] b) {
+            o.write(b, 0, b.length);
+            return this;
+        }
+
+        byte[] b() {
+            return o.toByteArray();
+        }
+    }
+
+    private static void send(Socket s, int type, byte[] body) throws IOException {
+        byte[] p = new W().n(8 + body.length, 4).n(type, 4).raw(body).b();
+        int[] cut = {3, 7, 50, 1000};
+        for (int o = 0, i = 0; o < p.length; i++) {
+            int n = Math.min(p.length - o, cut[i % 4]);
+            s.getOutputStream().write(p, o, n);
+            s.getOutputStream().flush();
+            o += n;
+        }
+    }
+
+    private void serve(Socket s) {
+        try {
+            DataInputStream in = new DataInputStream(s.getInputStream());
+            int op = 0;
+            int tid = 0;
+            int[] params = {};
+            while (true) {
+                byte[] h = new byte[8];
+                in.readFully(h);
+                ByteBuffer hb = ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN);
+                byte[] body = new byte[hb.getInt() - 8];
+                int type = hb.getInt();
+                in.readFully(body);
+                ByteBuffer b = ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN);
+                if (type == 1) {
+                    if (requirePairing) {
+                        send(s, 5, new W().n(1, 4).b());
+                        s.close();
+                        return;
+                    }
+                    cmd = s;
+                    phase = 0;
+                    W w = new W().n(7, 4).raw(new byte[16]);
+                    for (char c : "ZV-E10\0".toCharArray()) w.n(c, 2);
+                    send(s, 2, w.n(0x10000, 4).b());
+                } else if (type == 3) {
+                    if (b.getInt() != 7) throw new IOException("conexão errada");
+                    evt = s;
+                    send(s, 4, new byte[0]);
+                    send(s, 13, new byte[0]);
+                } else if (type == 14) {
+                    pongs++;
+                } else if (type == 6) {
+                    int dataPhase = b.getInt();
+                    op = b.getShort() & 0xffff;
+                    tid = b.getInt();
+                    params = new int[b.remaining() / 4];
+                    for (int i = 0; i < params.length; i++) params[i] = b.getInt();
+                    if (dataPhase == 1) handle(s, op, tid, params, null);
+                } else if (type == 9) {
+                    // tamanho anunciado; o EndData traz tudo
+                } else if (type == 12) {
+                    b.getInt();
+                    byte[] d = new byte[b.remaining()];
+                    b.get(d);
+                    handle(s, op, tid, params, d);
+                }
+            }
+        } catch (IOException e) {
+            // cliente saiu
+        }
+    }
+
+    private void later(Runnable r) {
+        Thread t = new Thread(() -> {
+            try {
+                Thread.sleep(delayMs);
+            } catch (InterruptedException e) {
+                return;
+            }
+            r.run();
+        });
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void handle(Socket s, int op, int tid, int[] p, byte[] in) throws IOException {
+        byte[] out = null;
+        int rc = 0x2001;
+        switch (op) {
+            case 0x1001:
+                W w = new W().n(100, 2).n(0x11, 4).n(100, 2).str("Sony PTP Extensions").n(0, 2);
+                w = pcRemote ? w.arr(0x1001, 0x1002, 0x9201, 0x9202, 0x9205, 0x9209) : w.arr(0x1001, 0x1002);
+                out = w.arr(0xc201).arr(0x5005).arr().arr(0x3801).str("Sony Corporation").str("ZV-E10").str("2.02").str("123").b();
+                break;
+            case 0x1002:
+                if (tid != 0) rc = 0x2005;
+                break;
+            case 0x1003:
+                closedCleanly = true;
+                break;
+            case 0x9201:
+                if (p[0] != phase + 1) rc = 0x2002;
+                phase = p[0];
+                out = new byte[8];
+                break;
+            case 0x9202:
+                out = new W().n(0x12c, 2).arr(0x5005, 0xd20f).arr(0xd2c1).b();
+                break;
+            case 0x9209:
+                out = props();
+                break;
+            case 0x9205: {
+                if (busyReplies > 0) {
+                    busyReplies--;
+                    rc = 0x2019;
+                    break;
+                }
+                int v = 0;
+                for (int i = 0; i < in.length; i++) v |= (in[i] & 0xff) << (8 * i);
+                final int value = v;
+                writes.add(String.format("%04X=%d/%d", p[0], value, in.length));
+                if (verbose) System.out.println("RECEBIDO " + writes.get(writes.size() - 1));
+                if (locked) break;
+                if (p[0] == 0x5005) later(() -> wb = value);
+                else if (p[0] == 0xd20f) {
+                    if (wb != 0x8012) rc = 0x200f;
+                    else later(() -> kelvin = value);
+                } else if (p[0] == 0xd210) later(() -> gm = value);
+                else if (p[0] == 0xd21c) later(() -> ab = value);
+                else if (p[0] == 0xd222) dest = value;
+                else rc = 0x200a;
+                break;
+            }
+            default:
+                rc = 0x2005;
+        }
+        if (out != null) {
+            send(s, 9, new W().n(tid, 4).n(out.length, 8).b());
+            int half = out.length / 2;
+            send(s, 10, new W().n(tid, 4).raw(java.util.Arrays.copyOfRange(out, 0, half)).b());
+            send(s, 12, new W().n(tid, 4).raw(java.util.Arrays.copyOfRange(out, half, out.length)).b());
+        }
+        send(s, 7, new W().n(rc, 2).n(tid, 4).b());
+    }
+
+    byte[] props() {
+        W w = new W().n(8, 4).n(0, 4);
+        w.n(0x5005, 2).n(4, 2).n(1, 1).n(1, 1).n(2, 2).n(wb, 2).n(2, 1);
+        w.n(3, 2).n(2, 2).n(4, 2).n(0x8012, 2).n(3, 2).n(2, 2).n(4, 2).n(0x8012, 2); // com a 2ª lista
+        w.n(0xd20d, 2).n(0xffff, 2).n(0, 1).n(1, 1).n(0, 1).str("1/50").n(0, 1);
+        w.n(0xd2c1, 2).n(0x4004, 2).n(0, 1).n(1, 1).arr(1, 2).arr(3).n(0, 1);
+        w.n(0xd20f, 2).n(4, 2).n(1, 1).n(wb == 0x8012 ? 1 : 0, 1).n(5500, 2).n(kelvin, 2).n(1, 1).n(2500, 2).n(9900, 2).n(100, 2);
+        if (!noTint) {
+            w.n(0xd210, 2).n(2, 2).n(1, 1).n(1, 1).n(0xC0, 1).n(gm, 1).n(1, 1).n(0xA4, 1).n(0xDC, 1).n(1, 1);
+            w.n(0xd21c, 2).n(2, 2).n(1, 1).n(1, 1).n(0xC0, 1).n(ab, 1).n(1, 1).n(0xA4, 1).n(0xDC, 1).n(1, 1);
+        }
+        w.n(0xd222, 2).n(4, 2).n(1, 1).n(1, 1).n(17, 2).n(dest, 2).n(2, 1).n(3, 2).n(1, 2).n(17, 2).n(16, 2);
+        return w.b();
+    }
+
+    public static void main(String[] a) throws Exception {
+        FakeCamera c = new FakeCamera(15740);
+        c.verbose = true;
+        System.out.println("ZV-E10 simulada em 127.0.0.1:" + c.port());
+        Thread.sleep(Long.MAX_VALUE);
+    }
+}

@@ -1,0 +1,55 @@
+# TWB: balanço de branco do celular para a Sony ZV-E10, por Wi-Fi
+
+App Android. Você aponta o celular para a cena, toca no botão e o balanço de branco (Kelvin e G-M)
+vai direto para a câmera. Os balanços podem ser salvos com nome e reaplicados com um toque.
+
+**Versão de teste.** O protocolo foi testado contra uma ZV-E10 simulada, não contra uma câmera de
+verdade. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*.
+
+## Como usar
+
+1. Instale o APK (o Android pede para permitir apps desse navegador) e libere a câmera.
+2. Na ZV-E10: **MENU → Rede → Conexão com smartphone: Desligada**; em **Função PC Remoto**, método
+   **Wi-Fi Direct** e **PC Remoto: Ligado**. **Info. Wi-Fi Direct** mostra a senha.
+3. No TWB, aba **Câmera**: digite a senha, **Conectar** e escolha a rede que começa com `DIRECT-`.
+4. Na primeira vez, faça o **teste do G-M** (abaixo).
+5. Aba **Medir**: aponte para a cena e toque no botão. "Aplicado na ZV-E10" só aparece depois que a
+   câmera informa o valor novo.
+
+- **Teste do G-M**: a documentação disponível não diz para que lado o número do G-M cresce. O app
+  muda o valor e pergunta se a imagem ficou mais verde ou mais rosa. Até lá, só o Kelvin é enviado.
+- **Correção**: o sensor do celular não vê a cor igual ao da Sony. Se ficar diferente, ajuste no − e no
+  + e toque em *Usar esta correção nas próximas medições*.
+- Enquanto conectado, a câmera grava as fotos só no cartão; ao desconectar pelo app, o destino volta
+  ao que era. Se a conexão cair antes, confira o *Destino de salvamento* no menu PC Remoto.
+
+## Como funciona
+
+- `core/`: Java puro, sem Android.
+  - `PtpIp`: PTP/IP (TCP 15740, conexões de comandos e de eventos).
+  - `SonyCamera`: aperto de mão do PC Remoto e escrita (operação `0x9205`) de modo (`0x5005` =
+    `0x8012`), Kelvin (`0xD20F`), G-M (`0xD210`) e A-B (`0xD21C`). Cada escrita é confirmada
+    relendo a lista de propriedades. Códigos conforme o libgphoto2.
+  - `WhiteMath`: ganhos do sensor → cor da luz → Kelvin e distância até a curva da luz branca (G-M).
+- `src/`: Android.
+  - `Meter`: Camera2; usa os ganhos de balanço automático e as matrizes de fábrica do sensor.
+  - `CameraLink`: entra no Wi-Fi da câmera (`WifiNetworkSpecifier`) e prende as conexões a ele.
+  - `MainActivity`: a imagem da câmera com a interface por cima.
+- `assets/ui/`: a interface (HTML, CSS e JavaScript, tudo dentro do APK).
+- `logo/`: a logo em SVG e PNG; `gerar.py` guarda a geometria.
+
+O valor de uma casa de G-M (`DUV_PER_STEP`) é uma estimativa: a Sony não publica o número.
+
+## Desenvolvimento
+
+```bash
+test/run.sh              # protocolo e conta de cor, contra a câmera simulada
+node test/ui.cjs         # interface no Chromium (precisa do Playwright)
+ANDROID_HOME=… ./build-apk.sh   # sai em build/apk/twb.apk
+```
+
+O workflow `twb-ci.yml` roda os testes, monta o APK e faz o teste de ponta a ponta em emuladores
+(Android 10 e 16). O APK é assinado com uma chave de teste que está no repositório
+(`twb-teste.keystore`): serve para instalar versões novas por cima, não para publicar em loja.
+
+Fontes: Barlow Condensed, Poppins e Lora, sob a licença OFL (`assets/ui/fonts/`).
