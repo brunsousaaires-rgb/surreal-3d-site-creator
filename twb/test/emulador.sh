@@ -67,12 +67,17 @@ shot 2-aplicado
 grep -q "RECEBIDO 5005=32786/2" "$OUT/camera.txt" || { echo "FALHOU: a câmera não foi para Temp./filtro"; exit 1; }
 
 tap "^Câmera$"
-tap "Fazer o teste"
-wait_for "Mais rosa"
-shot 3-teste-gm
-tap "Mais rosa"
-wait_for "Testado"
-grep -q "RECEBIDO D210=" "$OUT/camera.txt" || { echo "FALHOU: o G-M não chegou"; exit 1; }
+tap "^Calibrar$"
+wait_for "Deixe a folha branca"
+shot 3-calibrar
+tap "Medir a luz"
+wait_for "Calibrado: a folha" 40
+shot 4-calibrado
+# A luz da câmera simulada é 4300 K, M1: a calibração tem de chegar lá.
+K=$(grep -oE "RECEBIDO D20F=[0-9]+" "$OUT/camera.txt" | tail -1 | cut -d= -f2)
+GM=$(grep -oE "RECEBIDO D210=[0-9]+" "$OUT/camera.txt" | tail -1 | cut -d= -f2)
+echo "  calibrou em $K K, G-M $GM"
+if [ "$K" -lt 4200 ] || [ "$K" -gt 4400 ] || [ "$GM" -lt 186 ] || [ "$GM" -gt 190 ]; then echo "FALHOU: esperado 4300 e 188"; exit 1; fi
 
 # Sai e volta: a câmera do celular reabre e a conexão continua.
 adb shell input keyevent HOME
@@ -83,7 +88,7 @@ tap "Medir de novo"
 sleep 2
 tap "Medir a luz"
 wait_for "Aplicado na ZV-E10"
-shot 4-de-volta
+shot 5-de-volta
 
 adb logcat -d > "$OUT/logcat.txt"
 if grep -E "FATAL EXCEPTION|Uncaught (Reference|Type|Syntax)Error" "$OUT/logcat.txt"; then

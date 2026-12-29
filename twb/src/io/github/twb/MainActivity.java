@@ -27,6 +27,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import io.github.twb.core.Calibrator;
 import io.github.twb.core.SonyCamera;
 import io.github.twb.core.WhiteMath;
 import java.io.ByteArrayInputStream;
@@ -231,13 +232,19 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
 
     @Override
     public void onCamera(SonyCamera.White w) {
-        send(event("camera", "kelvinMode", w.isKelvin(), "k", w.kelvin, "raw", w.tintRaw));
+        send(event("camera", "kelvinMode", w.isKelvin(), "k", w.kelvin, "gm", w.gm));
     }
 
     @Override
     public void onApplied(int id, SonyCamera.White w, String error) {
         if (w == null) send(event("applied", "id", id, "error", error == null ? "A câmera não respondeu." : error));
-        else send(event("applied", "id", id, "k", w.kelvin, "raw", w.tintRaw, "warning", w.warning));
+        else send(event("applied", "id", id, "k", w.kelvin, "gm", w.gm, "warning", w.warning));
+    }
+
+    @Override
+    public void onCalibrated(Calibrator.Result r, String error) {
+        if (r == null) send(event("calibrated", "error", error));
+        else send(event("calibrated", "k", r.kelvin, "gm", r.gm));
     }
 
     @Override
@@ -309,10 +316,14 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
             link.disconnect();
         }
 
-        /** tintRaw "" = não mexer no G-M. */
         @JavascriptInterface
-        public void apply(int id, int kelvin, String tintRaw) {
-            link.apply(id, kelvin, tintRaw.isEmpty() ? Double.NaN : Double.parseDouble(tintRaw));
+        public void apply(int id, int kelvin, double gm) {
+            link.apply(id, kelvin, gm);
+        }
+
+        @JavascriptInterface
+        public void calibrate(int kelvin, double gm) {
+            link.calibrate(kelvin, gm);
         }
 
         @JavascriptInterface

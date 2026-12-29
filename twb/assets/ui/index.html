@@ -26,6 +26,10 @@
 
 <main id="medir">
   <button id="aviso-medir" type="button" hidden></button>
+  <div id="guia" class="vidro" role="status" hidden>
+    <p></p>
+    <button type="button">Cancelar</button>
+  </div>
   <section id="ao-vivo">
     <div class="vidro leitura">
       <canvas aria-hidden="true"></canvas>
@@ -82,20 +86,14 @@
     </label>
     <button id="conectar" type="button" class="botao cheio"></button>
   </section>
-  <section class="vidro bloco" id="bloco-gm">
-    <h2>Ajuste G-M</h2>
-    <p id="gm-texto"></p>
-    <div id="gm-perguntas" class="acoes tres" hidden>
-      <button type="button" class="botao" data-sinal="1">Mais verde</button>
-      <button type="button" class="botao" data-sinal="-1">Mais rosa</button>
-      <button type="button" class="botao" data-sinal="0">Não mudou</button>
+  <section class="vidro bloco">
+    <h2>Calibrar com folha branca</h2>
+    <p id="cal-texto"></p>
+    <div id="cor">
+      <p id="cor-texto"></p>
+      <button id="cor-zerar" type="button">Zerar correção</button>
     </div>
-    <button id="gm-testar" type="button" class="botao"></button>
-  </section>
-  <section class="vidro bloco" id="bloco-correcao" hidden>
-    <h2>Correção</h2>
-    <p id="cor-texto"></p>
-    <button id="cor-zerar" type="button" class="botao">Zerar correção</button>
+    <button id="calibrar" type="button" class="botao"></button>
   </section>
   <section class="vidro bloco">
     <h2>Preparar a ZV-E10</h2>

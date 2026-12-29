@@ -11,6 +11,9 @@ import android.net.NetworkRequest;
 import android.net.RouteInfo;
 import android.net.wifi.WifiNetworkSpecifier;
 import android.os.PatternMatcher;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import io.github.twb.core.Calibrator;
 import io.github.twb.core.CameraException;
 import io.github.twb.core.PtpIp;
 import io.github.twb.core.SonyCamera;
@@ -41,6 +44,8 @@ final class CameraLink {
 
         void onApplied(int id, SonyCamera.White white, String error);
 
+        void onCalibrated(Calibrator.Result result, String error);
+
         void log(String line);
     }
 
@@ -57,6 +62,7 @@ final class CameraLink {
     private volatile CountDownLatch waiting;
     /** Conexão em andamento, para o Cancelar não esperar a câmera responder. */
     private volatile PtpIp opening;
+    private volatile Calibrator calibrating;
     private volatile boolean cancelled;
     private volatile boolean foreground = true;
     private String lastSeen = "";
@@ -97,7 +103,7 @@ final class CameraLink {
         if (c == null || !foreground) return;
         try {
             SonyCamera.White w = c.read();
-            String key = w.mode + "/" + w.kelvin + "/" + w.tintRaw;
+            String key = w.mode + "/" + w.kelvin + "/" + w.gm;
             if (!key.equals(lastSeen)) {
                 lastSeen = key;
                 listener.onCamera(w);
@@ -375,8 +381,8 @@ final class CameraLink {
         return java.nio.ByteBuffer.allocate(16).putLong(u.getMostSignificantBits()).putLong(u.getLeastSignificantBits()).array();
     }
 
-    /** @param tintRaw casas no sentido do número da câmera; NaN = não mexer no G-M */
-    void apply(final int id, final int kelvin, final double tintRaw) {
+    /** @param gm casas: positivo = G, negativo = M */
+    void apply(final int id, final int kelvin, final double gm) {
         io.execute(new Runnable() {
             @Override
             public void run() {
@@ -386,7 +392,7 @@ final class CameraLink {
                     return;
                 }
                 try {
-                    SonyCamera.White w = c.apply(kelvin, tintRaw);
+                    SonyCamera.White w = c.apply(kelvin, gm);
                     listener.onApplied(id, w, null);
                 } catch (IOException | RuntimeException e) {
                     listener.onApplied(id, null, e.getMessage());
@@ -396,8 +402,66 @@ final class CameraLink {
         });
     }
 
+    /** Acha o branco da folha na imagem da própria câmera, partindo do que o celular mediu. */
+    void calibrate(final int kelvin, final double gm) {
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                SonyCamera c = camera;
+                if (c == null) {
+                    listener.onCalibrated(null, "Câmera desconectada.");
+                    return;
+                }
+                Calibrator k = new Calibrator(c, EYE, new SonyCamera.Log() {
+                    @Override
+                    public void log(String line) {
+                        listener.log(line);
+                    }
+                });
+                calibrating = k;
+                try {
+                    listener.onCalibrated(k.run(kelvin, gm), null);
+                } catch (IOException | RuntimeException e) {
+                    listener.log("Calibração falhou: " + e.getMessage());
+                    listener.onCalibrated(null, e instanceof CameraException ? e.getMessage() : "A calibração parou: " + e.getMessage());
+                    if (c.isClosed()) lost(e.getMessage());
+                } finally {
+                    calibrating = null;
+                }
+            }
+        });
+    }
+
+    /** Olha só o centro da imagem (um quinto da largura e da altura). */
+    private static final Calibrator.Eye EYE = new Calibrator.Eye() {
+        @Override
+        public double[] centre(byte[] jpeg) throws IOException {
+            Bitmap b = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
+            if (b == null) throw new CameraException("Não entendi a imagem ao vivo da câmera.");
+            int w = b.getWidth() / 5;
+            int h = b.getHeight() / 5;
+            int[] px = new int[w * h];
+            b.getPixels(px, 0, w, w * 2, h * 2, w, h);
+            b.recycle();
+            double[] sum = new double[3];
+            double squares = 0;
+            for (int p : px) {
+                int g = p >> 8 & 255;
+                sum[0] += p >> 16 & 255;
+                sum[1] += g;
+                sum[2] += p & 255;
+                squares += g * g;
+            }
+            double n = px.length;
+            double mean = sum[1] / n;
+            return new double[] {sum[0] / n, mean, sum[2] / n, Math.sqrt(Math.max(0, squares / n - mean * mean))};
+        }
+    };
+
     void disconnect() {
         cancelled = true;
+        Calibrator k = calibrating;
+        if (k != null) k.cancel = true;
         CountDownLatch w = waiting;
         if (w != null) w.countDown();
         PtpIp p = opening;

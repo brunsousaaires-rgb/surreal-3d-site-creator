@@ -3,8 +3,9 @@
 App Android. Você aponta o celular para a cena, toca no botão e o balanço de branco (Kelvin e G-M)
 vai direto para a câmera. Os balanços podem ser salvos com nome e reaplicados com um toque.
 
-**Versão de teste.** O protocolo foi testado contra uma ZV-E10 simulada, não contra uma câmera de
-verdade. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*.
+**Versão de teste.** Conexão, Kelvin e G-M já foram aceitos por uma ZV-E10 de verdade (firmware 2.02,
+Galaxy S23 FE com Android 16). A calibração pela imagem ao vivo só foi testada contra a câmera
+simulada. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*.
 
 ## Como usar
 
@@ -12,14 +13,14 @@ verdade. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*.
 2. Na ZV-E10: **MENU → Rede → Conexão com smartphone: Desligada**; em **Função PC Remoto**, método
    **Wi-Fi Direct** e **PC Remoto: Ligado**. **Info. Wi-Fi Direct** mostra a senha.
 3. No TWB, aba **Câmera**: digite a senha, **Conectar** e escolha a rede que começa com `DIRECT-`.
-4. Na primeira vez, faça o **teste do G-M** (abaixo).
+4. Na primeira vez, faça a **calibração** (abaixo).
 5. Aba **Medir**: aponte para a cena e toque no botão. "Aplicado na ZV-E10" só aparece depois que a
    câmera informa o valor novo.
 
-- **Teste do G-M**: a documentação disponível não diz para que lado o número do G-M cresce. O app
-  muda o valor e pergunta se a imagem ficou mais verde ou mais rosa. Até lá, só o Kelvin é enviado.
-- **Correção**: o sensor do celular não vê a cor igual ao da Sony. Se ficar diferente, ajuste no − e no
-  + e toque em *Usar esta correção nas próximas medições*.
+- **Calibração**: o sensor do celular não vê a cor igual ao da Sony. O celular mede uma folha branca e
+  o app muda o Kelvin e o G-M da ZV-E10, olhando a imagem ao vivo dela, até a folha ficar neutra. A
+  diferença vira a correção das próximas medições.
+- **Correção à mão**: ajuste no − e no + e toque em *Usar esta correção nas próximas medições*.
 - Enquanto conectado, a câmera grava as fotos só no cartão; ao desconectar pelo app, o destino volta
   ao que era. Se a conexão cair antes, confira o *Destino de salvamento* no menu PC Remoto.
 
@@ -29,7 +30,10 @@ verdade. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*.
   - `PtpIp`: PTP/IP (TCP 15740, conexões de comandos e de eventos).
   - `SonyCamera`: aperto de mão do PC Remoto e escrita (operação `0x9205`) de modo (`0x5005` =
     `0x8012`), Kelvin (`0xD20F`), G-M (`0xD210`) e A-B (`0xD21C`). Cada escrita é confirmada
-    relendo a lista de propriedades. Códigos conforme o libgphoto2.
+    relendo a lista de propriedades. Códigos conforme o libgphoto2; no ajuste fino, conforme a
+    referência do Camera Remote SDK da Sony, `0xC0` = 0 e cada unidade vale 0,25 casa (para cima é G
+    ou A, para baixo é M ou B).
+  - `Calibrator`: a calibração, pela imagem ao vivo (objeto `0xFFFFC002`).
   - `WhiteMath`: ganhos do sensor → cor da luz → Kelvin e distância até a curva da luz branca (G-M).
 - `src/`: Android.
   - `Meter`: Camera2; usa os ganhos de balanço automático e as matrizes de fábrica do sensor.
@@ -38,7 +42,8 @@ verdade. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*.
 - `assets/ui/`: a interface (HTML, CSS e JavaScript, tudo dentro do APK).
 - `logo/`: a logo em SVG e PNG; `gerar.py` guarda a geometria.
 
-O valor de uma casa de G-M (`DUV_PER_STEP`) é uma estimativa: a Sony não publica o número.
+O valor de uma casa de G-M (`DUV_PER_STEP`) é uma estimativa: a Sony não publica o número. A calibração compensa
+a diferença na luz em que foi feita.
 
 ## Desenvolvimento
 

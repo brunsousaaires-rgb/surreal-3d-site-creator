@@ -1,3 +1,4 @@
+import io.github.twb.core.Calibrator;
 import io.github.twb.core.CameraException;
 import io.github.twb.core.PtpIp;
 import io.github.twb.core.SonyCamera;
@@ -27,6 +28,28 @@ public class TwbTests {
         return c;
     }
 
+    static Calibrator calibrator(SonyCamera c) {
+        Calibrator k = new Calibrator(c, jpeg -> {
+            java.awt.image.BufferedImage im = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(jpeg));
+            int n = 0;
+            double[] s = new double[3];
+            double sq = 0;
+            for (int y = im.getHeight() * 2 / 5; y < im.getHeight() * 3 / 5; y++) {
+                for (int x = im.getWidth() * 2 / 5; x < im.getWidth() * 3 / 5; x++, n++) {
+                    int v = im.getRGB(x, y);
+                    s[0] += v >> 16 & 255;
+                    s[1] += v >> 8 & 255;
+                    s[2] += v & 255;
+                    sq += (v >> 8 & 255) * (v >> 8 & 255);
+                }
+            }
+            double g = s[1] / n;
+            return new double[] {s[0] / n, g, s[2] / n, Math.sqrt(Math.max(0, sq / n - g * g))};
+        }, l -> {});
+        k.settleMs = 60;
+        return k;
+    }
+
     static String fails(java.util.concurrent.Callable<?> c) {
         try {
             c.call();
@@ -45,15 +68,17 @@ public class TwbTests {
         ok(c.model.equals("ZV-E10") && c.protocol == 0x12c, "identifica a ZV-E10");
         ok(f.dest == 16, "fotos só no cartão enquanto conectado");
         ok(!c.read().isKelvin(), "lê o modo atual (AWB)");
-        SonyCamera.White w = c.apply(5300, Double.NaN);
+        SonyCamera.White w = c.apply(5300, 0);
         ok(f.wb == 0x8012 && f.kelvin == 5300, "sai do AWB e aplica 5300 K");
         ok(w.isKelvin() && w.kelvin == 5300 && w.warning == null, "devolve o valor lido da câmera");
-        ok(f.gm == 0xC0 && f.ab == 0xC0 + 8, "sem G-M confirmado, não mexe no ajuste fino");
+        ok(f.gm == 0xC0 && f.ab == 0xC0, "zera o A-B esquecido na câmera");
+        c.apply(5300, -2);
+        ok(f.gm == 184, "M2 é 184, como no log da câmera real");
         ok(f.writes.contains("5005=32786/2") && f.writes.contains("D20F=5300/2"), "grava com o tamanho certo (2 bytes)");
         w = c.apply(3249, -1.5);
         ok(f.kelvin == 3200, "arredonda para o passo da câmera");
         ok(f.gm == 0xC0 - 6 && f.ab == 0xC0, "G-M de 1,5 casa e A-B zerado");
-        near(w.tintRaw, -1.5, 1e-9, "lê o G-M de volta");
+        near(w.gm, -1.5, 1e-9, "lê o G-M de volta");
         c.apply(20000, 50);
         ok(f.kelvin == 9900 && f.gm == 0xDC, "respeita os limites da câmera");
         f.busyReplies = 3;
@@ -67,6 +92,20 @@ public class TwbTests {
         ok(fails(() -> c.apply(5000, 0)).contains("não mudou"), "avisa quando a câmera aceita e não muda");
         f.locked = false;
         ok(c.apply(5000, 0).kelvin == 5000, "continua funcionando depois disso");
+
+        for (double[] t : new double[][] {{4300, -1, 5000, -2}, {3000, 2.5, 3300, 0}, {6500, 0.5, 5200, -2}, {5600, -3, 5600, 1}}) {
+            f.lightK = (int) t[0];
+            f.lightGm = t[1];
+            Calibrator.Result r = calibrator(c).run((int) t[2], t[3]);
+            near(1e6 / r.kelvin, 1e6 / t[0], 5, "calibração acha a luz (mired), partindo de " + (int) t[2] + " K");
+            near(r.gm, t[1], 0.35, "calibração acha o G-M");
+        }
+        f.paper = 252;
+        ok(fails(() -> calibrator(c).run(4000, 0)).contains("estourada"), "avisa folha estourada");
+        ok(f.kelvin == 4000 && f.gm == 0xC0, "se a calibração falha, volta ao balanço de antes");
+        f.paper = 165;
+        f.noLive = true;
+        ok(fails(() -> calibrator(c).run(4000, 0)).contains("imagem ao vivo"), "avisa quando não há imagem ao vivo");
         c.close();
         ok(f.closedCleanly && f.dest == 0x11, "ao sair, devolve o destino das fotos");
 

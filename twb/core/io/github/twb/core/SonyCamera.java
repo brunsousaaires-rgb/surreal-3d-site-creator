@@ -14,12 +14,16 @@ public final class SonyCamera implements Closeable {
     static final int OP_GET_DEVICE_INFO = 0x1001;
     static final int OP_OPEN_SESSION = 0x1002;
     static final int OP_CLOSE_SESSION = 0x1003;
+    static final int OP_GET_OBJECT_INFO = 0x1008;
+    static final int OP_GET_OBJECT = 0x1009;
     static final int OP_SDIO_CONNECT = 0x9201;
     static final int OP_GET_EXT_DEVICE_INFO = 0x9202;
     static final int OP_SET_EXT_PROP = 0x9205;
     static final int OP_GET_ALL_PROPS = 0x9209;
 
     static final int RC_OK = 0x2001;
+    static final int RC_INVALID_HANDLE = 0x2009;
+    static final int RC_ACCESS_DENIED = 0x200f;
     static final int RC_DEVICE_BUSY = 0x2019;
     static final int RC_SESSION_ALREADY_OPEN = 0x201e;
 
@@ -34,8 +38,15 @@ public final class SonyCamera implements Closeable {
     public static final int WB_COLOR_TEMP = 0x8012;
     static final int SAVE_TO_CARD = 0x0010;
 
-    /** Casas do ajuste fino para cada lado (A7..B7 e G7..M7). */
-    static final int FINE_STEPS = 7;
+    /**
+     * Ajuste fino conforme a referência do Camera Remote SDK da Sony: 0xC0 = 0 e cada unidade vale
+     * 0,25 casa. No G-M o número cresce para o verde; no A-B, para o âmbar.
+     */
+    static final int FINE_ZERO = 0xC0;
+    static final int FINE_PER_STEP = 4;
+
+    /** Onde a câmera deixa a imagem ao vivo (um cabeçalho e um JPEG). */
+    static final int LIVE_VIEW = 0xFFFFC002;
 
     public interface Log {
         void log(String line);
@@ -45,8 +56,8 @@ public final class SonyCamera implements Closeable {
     public static final class White {
         public int mode;
         public int kelvin;
-        /** Posição do G-M em casas, no sentido em que o número da câmera cresce; NaN se não houver. */
-        public double tintRaw = Double.NaN;
+        /** G-M em casas: positivo = G, negativo = M; NaN se a câmera não informar. */
+        public double gm = Double.NaN;
         /** O Kelvin entrou, mas o ajuste fino não: o motivo. */
         public String warning;
 
@@ -224,56 +235,69 @@ public final class SonyCamera implements Closeable {
         SonyProps.Prop gm = props.get(P_GREEN_MAGENTA);
         if (mode != null) w.mode = (int) mode.value;
         if (k != null) w.kelvin = (int) k.value;
-        if (gm != null && gm.numeric && gm.hasLimits()) w.tintRaw = (gm.value - center(gm)) / unit(gm);
+        if (gm != null && gm.numeric) w.gm = (gm.value - FINE_ZERO) / (double) FINE_PER_STEP;
         return w;
-    }
-
-    static double center(SonyProps.Prop p) {
-        return (p.low() + p.high()) / 2.0;
-    }
-
-    /** Quanto o número da câmera anda por casa do ajuste fino. */
-    static double unit(SonyProps.Prop p) {
-        return Math.max(1e-9, (p.high() - p.low()) / (2.0 * FINE_STEPS));
     }
 
     /**
      * Põe a câmera em Temp./filtro cor com este valor.
      *
-     * @param tintRaw casas de G-M no sentido em que o número da câmera cresce; NaN = não mexer
+     * @param gm casas de G-M: positivo = G, negativo = M
      * @return o que a câmera confirmou
      */
-    public White apply(int kelvin, double tintRaw) throws IOException {
+    public White apply(int kelvin, double gm) throws IOException {
         set(P_WHITE_BALANCE, WB_COLOR_TEMP, "o balanço de branco");
         SonyProps.Prop k = need(P_COLOR_TEMP, "a temperatura de cor");
         set(P_COLOR_TEMP, k.nearest(kelvin), "a temperatura de cor");
         String warning = null;
-        if (!Double.isNaN(tintRaw)) {
-            try {
-                center(P_AMBER_BLUE); // um A-B esquecido na câmera entortaria o resultado
-                setTint(tintRaw);
-            } catch (IOException e) {
-                if (ptp.isClosed()) throw e;
-                warning = e.getMessage();
-            }
+        try {
+            clearAmberBlue(); // um A-B esquecido na câmera entortaria o resultado
+            SonyProps.Prop p = need(P_GREEN_MAGENTA, "o ajuste G-M");
+            set(P_GREEN_MAGENTA, p.nearest(Math.round(FINE_ZERO + gm * FINE_PER_STEP)), "o ajuste G-M");
+        } catch (IOException e) {
+            if (ptp.isClosed()) throw e;
+            warning = e.getMessage();
         }
         White w = read();
         w.warning = warning;
         return w;
     }
 
-    private void center(int code) throws IOException {
-        SonyProps.Prop p = props().get(code);
-        if (p == null || !p.numeric || !p.hasLimits()) return;
-        long mid = p.nearest(Math.round(center(p)));
-        if (p.value != mid) set(code, mid, "o ajuste A-B");
+    private void clearAmberBlue() throws IOException {
+        SonyProps.Prop p = props().get(P_AMBER_BLUE);
+        if (p != null && p.numeric && p.value != FINE_ZERO) set(P_AMBER_BLUE, FINE_ZERO, "o ajuste A-B");
     }
 
-    /** Muda só o G-M. */
-    public void setTint(double steps) throws IOException {
-        SonyProps.Prop p = need(P_GREEN_MAGENTA, "o ajuste G-M");
-        if (!p.hasLimits()) throw new CameraException("A câmera não informou os limites do ajuste G-M.");
-        set(P_GREEN_MAGENTA, p.nearest(Math.round(center(p) + steps * unit(p))), "o ajuste G-M");
+    /** Um quadro da imagem ao vivo da câmera, em JPEG. */
+    public byte[] liveFrame() throws IOException {
+        int code = 0;
+        for (int i = 0; i < 60; i++) {
+            code = ptp.transaction(OP_GET_OBJECT_INFO, new int[] {LIVE_VIEW}, null).code;
+            if (code == RC_OK) {
+                PtpIp.Response r = ptp.transaction(OP_GET_OBJECT, new int[] {LIVE_VIEW}, null);
+                code = r.code;
+                if (code == RC_OK) {
+                    byte[] jpeg = jpegIn(r.data);
+                    if (jpeg != null) return jpeg;
+                }
+            }
+            // Ainda sem imagem, ou pedimos rápido demais: é normal e passa logo.
+            if (code != RC_OK && code != RC_INVALID_HANDLE && code != RC_ACCESS_DENIED && code != RC_DEVICE_BUSY) break;
+            sleep(40);
+        }
+        log.log(String.format("Imagem ao vivo: a câmera respondeu 0x%04X", code));
+        throw new CameraException("A câmera não mandou a imagem ao vivo.", code);
+    }
+
+    /** Os 4 primeiros bytes dizem onde o JPEG começa. */
+    static byte[] jpegIn(byte[] d) {
+        if (d.length < 8) return null;
+        int at = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN).getInt();
+        if (at < 0 || at + 2 > d.length || (d[at] & 0xff) != 0xff || (d[at + 1] & 0xff) != 0xd8) {
+            for (at = 0; at + 1 < d.length; at++) if ((d[at] & 0xff) == 0xff && (d[at + 1] & 0xff) == 0xd8) break;
+            if (at + 1 >= d.length) return null;
+        }
+        return java.util.Arrays.copyOfRange(d, at, d.length);
     }
 
     public boolean isClosed() {

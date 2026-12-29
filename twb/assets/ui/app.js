@@ -23,14 +23,13 @@ const st = {
   salvos: ler('salvos', []),
   /** Diferença entre este celular e a ZV-E10, ensinada pela pessoa. */
   correcao: ler('correcao', { mired: 0, gm: 0 }),
-  /** +1: o número do G-M na câmera cresce para o verde; -1: para o magenta; 0: ainda não se sabe. */
-  sinal: ler('sinal', 0),
-  semGm: ler('semGm', false),
+  /** A correção veio da calibração com a folha branca (e não de um ajuste à mão). */
+  calibrado: ler('calibrado', false),
+  calibrando: '', // mirar: esperando medir a folha; indo: a câmera está procurando o branco
   res: null,
   medindo: false,
   proximoId: 1,
   pedidos: new Map(),
-  testando: false,
 }
 
 // ---- contas ----
@@ -54,7 +53,7 @@ function corDaLuz(k) {
 function enviar(k, gm, aoFim) {
   const id = st.proximoId++
   st.pedidos.set(id, aoFim)
-  Native.apply(id, k, st.sinal ? String(gm * st.sinal) : '')
+  Native.apply(id, k, gm)
 }
 
 function enviarResultado() {
@@ -83,6 +82,7 @@ function pintaResultado() {
   const r = st.res
   $('#resultado').hidden = !r
   $('#ao-vivo').hidden = !!r
+  pintaGuia()
   if (!r) return
   $('#res-k').textContent = fmtK(r.k)
   $('#res-gm').textContent = fmtGm(r.gm)
@@ -101,9 +101,9 @@ function pintaResultado() {
   let nota = ''
   if (r.envio === 'erro') nota = r.erro
   else if (r.envio === 'ok' && r.alerta) nota = `O Kelvin entrou, o G-M não. ${r.alerta}`
-  else if (r.envio === 'ok' && !st.sinal && r.gm) nota = st.semGm ? `Ajuste ${fmtGm(r.gm)} na câmera: ela não aceita o G-M pelo Wi-Fi.` : `Falta o ${fmtGm(r.gm)}: faça o teste do G-M na aba Câmera.`
   else if (r.envio === 'fora') nota = `Ou digite na câmera: ${fmtK(r.k)} K${r.gm ? ` e ${fmtGm(r.gm)}` : ''}.`
   else if (!r.estavel) nota = 'A luz não estabilizou. Se parecer errado, meça de novo.'
+  else if (r.folha) nota = 'Calibrado: a folha ficou neutra na imagem da câmera. Vale para as próximas medições.'
   else nota = 'Ficou diferente na câmera? Ajuste no − e no +.'
   $('#res-nota').textContent = nota
   const auto = corrige(r.brutoK, r.brutoGm)
@@ -111,7 +111,7 @@ function pintaResultado() {
 }
 
 function medir() {
-  if (st.medindo) return
+  if (st.medindo || st.calibrando === 'indo') return
   st.medindo = true
   $('#disparo').setAttribute('aria-busy', 'true')
   Native.tap(true)
@@ -123,7 +123,7 @@ function ajusta(dk, dgm) {
   const r = st.res
   r.k = arredK(r.k + dk)
   r.gm = arredGm(r.gm + dgm)
-  r.lembrado = false
+  r.lembrado = r.folha = false
   if (st.link === 'on') r.envio = 'indo'
   Native.tap(false)
   pintaResultado()
@@ -211,7 +211,7 @@ function pintaLink() {
   $('#conectar').textContent = { off: 'Conectar', on: 'Desconectar' }[s] || 'Cancelar'
   $('#conectar').classList.toggle('cheio', s === 'off')
   pintaCamera()
-  pintaGm()
+  pintaCal()
 }
 
 function pintaCamera() {
@@ -219,54 +219,38 @@ function pintaCamera() {
   $('#vivo-camera').textContent = st.link !== 'on' || !c ? '–' : c.kelvinMode ? `${fmtK(c.k)} K` : 'Outro modo'
 }
 
-function pintaGm() {
-  const on = st.link === 'on'
-  $('#gm-perguntas').hidden = !st.testando
-  const b = $('#gm-testar')
-  b.hidden = st.testando || !on
-  b.textContent = st.sinal || st.semGm ? 'Testar de novo' : 'Fazer o teste'
-  $('#gm-texto').textContent = st.testando
-    ? 'Olhe a tela da ZV-E10: a imagem ficou mais verde ou mais rosa?'
-    : st.sinal
-      ? 'Testado. O G-M vai junto com o Kelvin.'
-      : st.semGm
-        ? 'Esta câmera não mudou no teste. O app envia o Kelvin e mostra o G-M para você digitar.'
-        : on
-          ? 'Falta um teste rápido para o G-M ir junto com o Kelvin. A imagem da câmera vai mudar de cor por um instante.'
-          : 'Conecte a câmera para fazer um teste rápido. Até lá, só o Kelvin é enviado.'
+// ---- calibração com a folha branca ----
+function pintaCal() {
+  $('#calibrar').hidden = st.link !== 'on'
+  $('#calibrar').textContent = st.calibrado ? 'Calibrar de novo' : 'Calibrar'
+  $('#cal-texto').textContent = st.calibrado
+    ? 'Calibrado pela imagem da ZV-E10. Refaça se trocar de lente ou se a cor não bater numa luz muito diferente.'
+    : st.link === 'on'
+      ? 'Acerta o Kelvin e o G-M deste celular com a ZV-E10. Você só precisa de uma folha branca, na luz da cena.'
+      : 'Conecte a câmera para acertar o Kelvin e o G-M com uma folha branca.'
 }
 
-function testaGm() {
-  st.testando = true
-  pintaGm()
-  const id = st.proximoId++
-  const k = st.camera?.kelvinMode ? st.camera.k : 5500
-  st.pedidos.set(id, (e) => {
-    if (!e.error && !e.warning) return
-    st.testando = false
-    pintaGm()
-    $('#gm-texto').textContent = e.error || e.warning
-  })
-  Native.apply(id, k, '6')
+function pintaGuia() {
+  $('#guia').hidden = !st.calibrando || !!st.res
+  $('#guia p').textContent =
+    st.calibrando === 'indo'
+      ? 'Procurando o branco na ZV-E10. A cor da imagem dela vai mudar algumas vezes. Não mexa na câmera nem na folha.'
+      : 'Deixe a folha branca no centro da imagem da ZV-E10. Depois encha a tela do celular com a mesma folha, sem fazer sombra, e toque no botão.'
+  $('#guia button').hidden = st.calibrando === 'indo'
 }
 
-function respondeGm(sinal) {
-  st.testando = false
-  st.sinal = sinal
-  st.semGm = !sinal
-  guardar('sinal', st.sinal)
-  guardar('semGm', st.semGm)
-  const id = st.proximoId++
-  st.pedidos.set(id, () => {})
-  Native.apply(id, st.camera?.kelvinMode ? st.camera.k : 5500, '0') // volta ao neutro
-  pintaGm()
+function fimCal() {
+  st.calibrando = ''
+  $('#disparo').removeAttribute('aria-busy')
+  pintaGuia()
 }
 
 function pintaCorrecao() {
   const { mired, gm } = st.correcao
-  $('#bloco-correcao').hidden = !mired && !gm
+  pintaCal()
+  $('#cor').hidden = !mired && !gm
   const k = Math.round((1e6 / (1e6 / 5500 + mired) - 5500) / 10) * 10
-  $('#cor-texto').textContent = `As medições saem com ${k < 0 ? '−' : '+'}${fmtK(Math.abs(k))} K (em 5.500 K) e G-M ${fmtGm(arredGm(gm))}, como você ajustou.`
+  $('#cor-texto').textContent = `As medições saem com ${k < 0 ? '−' : '+'}${fmtK(Math.abs(k))} K (em 5.500 K) e G-M ${fmtGm(arredGm(gm))}, ${st.calibrado ? 'pela calibração' : 'como você ajustou'}.`
 }
 
 // ---- navegação ----
@@ -301,10 +285,27 @@ const eventos = {
   },
   measured(e) {
     st.medindo = false
-    $('#disparo').removeAttribute('aria-busy')
     if (e.error) return eventos.meterError({ msg: e.error })
+    if (st.calibrando === 'mirar' && st.link === 'on') {
+      st.calibrando = 'indo'
+      st.folha = e
+      pintaGuia()
+      return Native.calibrate(arredK(e.k), arredGm(e.gm))
+    }
+    $('#disparo').removeAttribute('aria-busy')
     const v = corrige(e.k, e.gm)
     st.res = { ...v, brutoK: e.k, brutoGm: e.gm, estavel: e.settled, envio: 'fora' }
+    enviarResultado()
+  },
+  calibrated(e) {
+    const f = st.folha
+    fimCal()
+    if (e.error) return st.link === 'on' ? recado(e.error) : undefined
+    st.correcao = { mired: 1e6 / e.k - 1e6 / f.k, gm: e.gm - f.gm }
+    st.calibrado = true
+    guardar('correcao', st.correcao)
+    guardar('calibrado', true)
+    st.res = { ...corrige(f.k, f.gm), brutoK: f.k, brutoGm: f.gm, estavel: true, folha: true, envio: 'fora' }
     enviarResultado()
   },
   meterError({ msg }) {
@@ -318,7 +319,7 @@ const eventos = {
     if (model) st.modelo = model
     if (state !== 'on') {
       st.camera = null
-      st.testando = false
+      if (st.calibrando === 'mirar') fimCal()
       st.emUso = null
     }
     $('#cam-msg').textContent = msg || ''
@@ -346,7 +347,7 @@ const eventos = {
   applied(e) {
     const f = st.pedidos.get(e.id)
     st.pedidos.delete(e.id)
-    if (!e.error) eventos.camera({ kelvinMode: true, k: e.k, raw: e.raw })
+    if (!e.error) eventos.camera({ kelvinMode: true, k: e.k, gm: e.gm })
     f?.(e)
     if (st.tab === 'camera') $('#registro').textContent = Native.log()
   },
@@ -377,6 +378,7 @@ window.TWB = {
   back() {
     if (!$('#folha').hidden) fechaFolha()
     else if (st.tab !== 'medir') vai('medir')
+    else if (st.calibrando === 'mirar') $('#guia button').click()
     else if (st.res) $('#de-novo').click()
     else return false
     return true
@@ -415,7 +417,9 @@ $('#salvar').onclick = () => abreFolha(null)
 $('#lembrar').onclick = () => {
   const r = st.res
   st.correcao = { mired: 1e6 / r.k - 1e6 / r.brutoK, gm: r.gm - r.brutoGm }
+  st.calibrado = false
   guardar('correcao', st.correcao)
+  guardar('calibrado', false)
   r.lembrado = true
   pintaResultado()
   $('#res-nota').textContent = 'Correção guardada. Dá para zerar na aba Câmera.'
@@ -449,13 +453,21 @@ $('#conectar').onclick = () => {
   $('#senha').blur()
   Native.connect(senha)
 }
-$('#gm-testar').onclick = testaGm
-$('#gm-perguntas').onclick = (e) => {
-  if (e.target.dataset.sinal) respondeGm(+e.target.dataset.sinal)
+$('#calibrar').onclick = () => {
+  st.res = null
+  st.calibrando ||= 'mirar'
+  vai('medir')
+  pintaResultado()
+}
+$('#guia button').onclick = () => {
+  fimCal()
+  vai('camera')
 }
 $('#cor-zerar').onclick = () => {
   st.correcao = { mired: 0, gm: 0 }
+  st.calibrado = false
   guardar('correcao', st.correcao)
+  guardar('calibrado', false)
   pintaCorrecao()
 }
 $('#wifi').onclick = () => Native.openWifi()

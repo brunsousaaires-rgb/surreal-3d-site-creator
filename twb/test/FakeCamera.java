@@ -28,6 +28,12 @@ class FakeCamera {
     volatile boolean requirePairing;
     volatile boolean noTint;
     volatile boolean verbose;
+    /** A luz de verdade diante da câmera: com este balanço a folha branca sai neutra. */
+    volatile int lightK = 4300;
+    volatile double lightGm = -1;
+    volatile int paper = 165;
+    volatile boolean noLive;
+    private int liveCalls;
     volatile int busyReplies;
     volatile int pongs;
     volatile boolean closedCleanly;
@@ -175,7 +181,7 @@ class FakeCamera {
         switch (op) {
             case 0x1001:
                 W w = new W().n(100, 2).n(0x11, 4).n(100, 2).str("Sony PTP Extensions").n(0, 2);
-                w = pcRemote ? w.arr(0x1001, 0x1002, 0x9201, 0x9202, 0x9205, 0x9209) : w.arr(0x1001, 0x1002);
+                w = pcRemote ? w.arr(0x1001, 0x1002, 0x1008, 0x1009, 0x9201, 0x9202, 0x9205, 0x9209) : w.arr(0x1001, 0x1002);
                 out = w.arr(0xc201).arr(0x5005).arr().arr(0x3801).str("Sony Corporation").str("ZV-E10").str("2.02").str("123").b();
                 break;
             case 0x1002:
@@ -194,6 +200,15 @@ class FakeCamera {
                 break;
             case 0x9209:
                 out = props();
+                break;
+            case 0x1008:
+                if (p[0] != 0xffffc002 || noLive) rc = 0x2009;
+                else if (++liveCalls % 5 == 0) rc = 0x200f; // "rápido demais"
+                else out = new byte[64];
+                break;
+            case 0x1009:
+                if (p[0] != 0xffffc002 || noLive) rc = 0x2009;
+                else out = liveView();
                 break;
             case 0x9205: {
                 if (busyReplies > 0) {
@@ -229,6 +244,29 @@ class FakeCamera {
         send(s, 7, new W().n(rc, 2).n(tid, 4).b());
     }
 
+    /** Folha branca no centro e fundo colorido em volta, com a cor que o balanço atual daria. */
+    private byte[] liveView() throws IOException {
+        double warm = wb == 0x8012 ? 0.0045 * (1e6 / lightK - 1e6 / kelvin) + 0.006 * (ab - 0xC0) / 4.0 : 0.05;
+        double green = 0.028 * ((gm - 0xC0) / 4.0 - lightGm) + 0.00025 * (1e6 / lightK - 1e6 / kelvin);
+        double[] c = {Math.exp(warm / 2 - green / 3), Math.exp(green * 2 / 3), Math.exp(-warm / 2 - green / 3)};
+        java.awt.image.BufferedImage im = new java.awt.image.BufferedImage(640, 360, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.util.Random rnd = new java.util.Random(liveCalls);
+        for (int y = 0; y < 360; y++) {
+            for (int x = 0; x < 640; x++) {
+                boolean sheet = x > 170 && x < 470 && y > 60 && y < 300;
+                int v = 0;
+                for (int i = 0; i < 3; i++) {
+                    double base = sheet ? paper : new int[] {150, 70, 40}[i];
+                    v = v << 8 | (int) Math.max(0, Math.min(255, base * c[i] + rnd.nextGaussian() * 4));
+                }
+                im.setRGB(x, y, v);
+            }
+        }
+        ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(im, "jpg", jpeg);
+        return new W().n(136, 4).n(jpeg.size(), 4).raw(new byte[128]).raw(jpeg.toByteArray()).raw(new byte[50]).b();
+    }
+
     byte[] props() {
         W w = new W().n(8, 4).n(0, 4);
         w.n(0x5005, 2).n(4, 2).n(1, 1).n(1, 1).n(2, 2).n(wb, 2).n(2, 1);
@@ -238,7 +276,7 @@ class FakeCamera {
         w.n(0xd20f, 2).n(4, 2).n(1, 1).n(wb == 0x8012 ? 1 : 0, 1).n(5500, 2).n(kelvin, 2).n(1, 1).n(2500, 2).n(9900, 2).n(100, 2);
         if (!noTint) {
             w.n(0xd210, 2).n(2, 2).n(1, 1).n(1, 1).n(0xC0, 1).n(gm, 1).n(1, 1).n(0xA4, 1).n(0xDC, 1).n(1, 1);
-            w.n(0xd21c, 2).n(2, 2).n(1, 1).n(1, 1).n(0xC0, 1).n(ab, 1).n(1, 1).n(0xA4, 1).n(0xDC, 1).n(1, 1);
+            w.n(0xd21c, 2).n(2, 2).n(1, 1).n(1, 1).n(0xC0, 1).n(ab, 1).n(1, 1).n(0xA4, 1).n(0xDC, 1).n(2, 1);
         }
         w.n(0xd222, 2).n(4, 2).n(1, 1).n(1, 1).n(17, 2).n(dest, 2).n(2, 1).n(3, 2).n(1, 2).n(17, 2).n(16, 2);
         return w.b();

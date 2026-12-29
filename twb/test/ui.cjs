@@ -13,7 +13,7 @@ const mime = { html: 'text/html', css: 'text/css', js: 'text/javascript', svg: '
 function nativo() {
   const store = JSON.parse(localStorage.store || '{}')
   const later = (e, ms) => setTimeout(() => TWB.on(e), ms)
-  window.cam = { on: false, k: 5500, raw: 0, mode: false, erro: '', luz: { k: 5327, gm: -0.6 }, chamadas: [] }
+  window.cam = { on: false, k: 5500, gm: 0, mode: false, erro: '', luz: { k: 5327, gm: -0.6 }, chamadas: [] }
   window.Native = {
     ready: () => later({ t: 'insets', top: 32, bottom: 20 }, 0),
     load: (k) => store[k] || '',
@@ -27,15 +27,18 @@ function nativo() {
       if (senha === 'errada123') return later({ t: 'link', state: 'off', msg: 'Não entrei no Wi-Fi da câmera.' }, 40)
       cam.on = true
       later({ t: 'link', state: 'on', model: 'ZV-E10' }, 40)
-      later({ t: 'camera', kelvinMode: cam.mode, k: cam.k, raw: cam.raw }, 60)
+      later({ t: 'camera', kelvinMode: cam.mode, k: cam.k, gm: cam.gm }, 60)
     },
     disconnect: () => ((cam.on = false), later({ t: 'link', state: 'off' }, 0)),
-    apply(id, k, raw) {
-      cam.chamadas.push(`apply ${k} ${raw}`)
+    apply(id, k, gm) {
+      cam.chamadas.push(`apply ${k} ${gm}`)
       if (cam.erro) return later({ t: 'applied', id, error: cam.erro }, 40)
-      Object.assign(cam, { k, mode: true })
-      if (raw !== '') cam.raw = +raw
-      later({ t: 'applied', id, k, raw: cam.raw, warning: null }, 40)
+      Object.assign(cam, { k, gm, mode: true })
+      later({ t: 'applied', id, k, gm, warning: null }, 40)
+    },
+    calibrate(k, gm) {
+      cam.chamadas.push(`calibrate ${k} ${gm}`)
+      later({ t: 'calibrated', ...cam.cal }, 400)
     },
     log: () => '21:40:11  TWB 0.1\n21:40:12  Câmera em 192.168.122.1',
     copyLog() {}, openWifi() {}, openAppSettings() {}, tap() {},
@@ -112,23 +115,15 @@ function nativo() {
     await shot('3-senha-errada')
     await p.fill('#senha', 'abcd1234')
     await p.tap('#conectar')
-    await p.waitForFunction(() => cam.chamadas.includes('apply 5300 '))
+    await p.waitForFunction(() => cam.chamadas.includes('apply 5300 -0.5'))
     await shot('4-camera')
 
-    // teste do G-M: a câmera cresce para o magenta
-    await p.tap('#gm-testar')
-    await p.waitForFunction(() => cam.raw === 6)
-    await shot('5-teste-gm')
-    await p.tap('[data-sinal="-1"]')
-    await p.waitForFunction(() => cam.raw === 0)
-    assert.match(await txt('#gm-texto'), /Testado/)
-
-    // medir conectado: vai sozinho, com o sinal certo
+    // medir conectado: vai sozinho, Kelvin e G-M
     await p.tap('[data-ir=medir]')
     await p.tap('#de-novo')
     await p.tap('#disparo')
     await p.waitForSelector('#envio[data-s=ok]')
-    assert.deepStrictEqual(await cam(() => [window.cam.k, window.cam.raw]), [5300, 0.5])
+    assert.deepStrictEqual(await cam(() => [window.cam.k, window.cam.gm]), [5300, -0.5])
     await shot('6-aplicado')
 
     // ajuste: vários toques viram um envio; a correção vale para a próxima medição
@@ -136,7 +131,7 @@ function nativo() {
     await p.tap('[data-k="100"]')
     await p.tap('[data-k="100"]')
     await p.tap('[data-gm="-0.5"]')
-    await p.waitForFunction(() => window.cam.k === 5500 && window.cam.raw === 1)
+    await p.waitForFunction(() => window.cam.k === 5500 && window.cam.gm === -1)
     assert.equal(await cam(() => window.cam.chamadas.length), antes + 1)
     await shot('7-ajustado')
     await p.tap('#lembrar')
@@ -173,7 +168,7 @@ function nativo() {
     await shot('9-salvos')
 
     // alguém gira o Kelvin na própria câmera: o salvo deixa de aparecer como aplicado
-    await p.evaluate(() => TWB.on({ t: 'camera', kelvinMode: true, k: 4000, raw: 0 }))
+    await p.evaluate(() => TWB.on({ t: 'camera', kelvinMode: true, k: 4000, gm: 0 }))
     assert.equal(await p.locator('#lista [data-s=ok]').count(), 0)
 
     // erro da câmera, e a tela continua utilizável
@@ -192,7 +187,33 @@ function nativo() {
     await p.tap('[data-ir=camera]')
     assert.match(await txt('#cor-texto'), /\+\d+ K/)
     await p.locator('#cor-zerar').tap()
-    assert.ok(await p.isHidden('#bloco-correcao'))
+    assert.ok(await p.isHidden('#cor'))
+
+    // calibrar: primeiro falha e explica; depois guarda a diferença e usa na medição seguinte
+    for (const cal of [{ error: 'A folha está escura demais na ZV-E10. Clareie a exposição e tente de novo.' }, { k: 5630, gm: 1.1 }]) {
+      await p.evaluate((c) => (window.cam.cal = c), cal)
+      await p.tap('#calibrar')
+      await shot('11-calibrar')
+      await p.tap('#disparo')
+      await p.waitForFunction(() => /Procurando o branco/.test(document.querySelector('#guia p').textContent))
+      await shot('12-calibrando')
+      if (cal.error) await p.waitForFunction(() => /escura demais/.test(document.querySelector('#cam-msg').textContent))
+    }
+    await p.waitForSelector('#envio[data-s=ok]')
+    assert.deepStrictEqual(await cam(() => [window.cam.k, window.cam.gm]), [5600, 1])
+    assert.match(await txt('#res-nota'), /Calibrado/)
+    await shot('13-calibrado')
+    await p.tap('#de-novo')
+    assert.ok(await p.isHidden('#guia'))
+    await p.tap('#disparo')
+    await p.waitForSelector('#envio[data-s=ok]')
+    assert.equal(await txt('#res-gm'), 'G1')
+    await p.tap('[data-ir=camera]')
+    assert.match(await txt('#cor-texto'), /pela calibração/)
+    await shot('14-camera-calibrada')
+    await p.tap('#calibrar') // desistir volta para a aba Câmera
+    await p.tap('#guia button')
+    assert.equal(await p.evaluate(() => document.body.dataset.tab), 'camera')
     assert.deepStrictEqual(erros, [])
     console.log(`  ok  ${w}x${h}`)
     await ctx.close()
