@@ -134,5 +134,9 @@
   </form>
 </div>
 <script src="app.js"></script>
+<script>
+// Sintaxe antiga de propósito: roda até no WebView que não entende o app.js.
+if (!window.TWB) document.body.innerHTML = '<p style="padding:120px 28px;font-size:18px">O TWB precisa do Android System WebView atualizado. Abra a Play Store, procure por “Android System WebView” e toque em Atualizar.</p>'
+</script>
 </body>
 </html>

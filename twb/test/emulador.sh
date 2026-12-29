@@ -17,7 +17,7 @@ finish() {
   echo "--- câmera simulada"; cat "$OUT/camera.txt"
   if [ $code -ne 0 ]; then
     echo "--- telas"; tr '>' '>\n' < "$OUT/ui.xml" | grep -oE '(text|content-desc)="[^"]+"' | sort -u | head -60
-    echo "--- logcat"; grep -E "AndroidRuntime|io.github.twb|chromium|CameraDevice" "$OUT/logcat.txt" | tail -60
+    echo "--- logcat"; grep -E "E AndroidRuntime|io.github.twb|chromium|CameraDevice" "$OUT/logcat.txt" | tail -60
   fi
   exit $code
 }

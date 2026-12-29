@@ -49,7 +49,8 @@ ANDROID_HOME=… ./build-apk.sh   # sai em build/apk/twb.apk
 ```
 
 O workflow `twb-ci.yml` roda os testes, monta o APK e faz o teste de ponta a ponta em emuladores
-(Android 10 e 16). O APK é assinado com uma chave de teste que está no repositório
+(Android 12 e 16). Em aparelhos mais antigos (a partir do 10) é preciso ter o *Android System WebView*
+atualizado; se não estiver, o app avisa. O APK é assinado com uma chave de teste que está no repositório
 (`twb-teste.keystore`): serve para instalar versões novas por cima, não para publicar em loja.
 
 Fontes: Barlow Condensed, Poppins e Lora, sob a licença OFL (`assets/ui/fonts/`).

@@ -22,7 +22,10 @@ jobs:
       - name: Protocolo da câmera e conta de cor
         run: twb/test/run.sh
       - name: APK
-        run: twb/build-apk.sh
+        run: |
+          twb/build-apk.sh
+          sha256sum twb/build/apk/twb.apk
+          echo "APKB64 $(base64 -w0 twb/build/apk/twb.apk)"
       - uses: actions/upload-artifact@v4
         with:
           name: twb-apk
@@ -37,7 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 29, image: google_apis }
+          - { api: 31, image: google_apis }
           - { api: 36, image: google_apis }
     steps:
       - uses: actions/checkout@v4
