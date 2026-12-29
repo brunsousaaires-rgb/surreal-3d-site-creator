@@ -58,8 +58,9 @@ jobs:
           IMG="system-images;android-${{ matrix.api }};${{ matrix.image }};x86_64"
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager --install emulator platform-tools "$IMG" > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd" # avdmanager e emulator precisam olhar a mesma pasta
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n t -k "$IMG" -d pixel_6 --force
-          echo "hw.keyboard=yes" >> ~/.android/avd/t.avd/config.ini 2>/dev/null || echo "hw.keyboard=yes" >> "${XDG_CONFIG_HOME:-$HOME/.config}/.android/avd/t.avd/config.ini"
           nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -camera-back emulated > emulador.txt 2>&1 &
           timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emulador.txt; exit 1; }
           adb shell settings put global window_animation_scale 0
@@ -72,6 +73,24 @@ jobs:
         run: |
           twb/test/run.sh > /dev/null
           twb/test/emulador.sh "$PWD/apk/twb.apk" "$PWD/saida"
+      - name: Capturas no log (miniaturas em base64)
+        if: always()
+        run: |
+          pip install -q pillow --break-system-packages 2>/dev/null || pip install -q pillow
+          python3 - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for f in sorted(glob.glob('saida/*.png')):
+              try:
+                  im = Image.open(f).convert('RGB')
+              except Exception as e:
+                  print(f, e)
+                  continue
+              im.thumbnail((400, 900))
+              b = io.BytesIO()
+              im.save(b, 'JPEG', quality=60)
+              print('CAPTURA', os.path.basename(f), base64.b64encode(b.getvalue()).decode())
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
