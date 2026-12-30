@@ -79,12 +79,42 @@ GM=$(grep -oE "RECEBIDO D210=[0-9]+" "$OUT/camera.txt" | tail -1 | cut -d= -f2)
 echo "  calibrou em $K K, G-M $GM"
 if [ "$K" -lt 4200 ] || [ "$K" -gt 4400 ] || [ "$GM" -lt 186 ] || [ "$GM" -gt 190 ]; then echo "FALHOU: esperado 4300 e 188"; exit 1; fi
 
+# Fotos e vídeos: troca a conexão, vê as miniaturas, baixa um vídeo e uma foto e confere byte a byte.
+tap "^Fotos$"
+tap "Trocar a conexão"
+sleep 2
+tap "^Conectar$"
+wait_for "^ZV-E10$" 40
+tap "^Fotos$"
+wait_for "17 arquivos no cartão" 30
+sleep 3
+shot 6-fotos
+tap "C0002.MP4, vídeo"
+tap "Baixar para o celular"
+wait_for "1 arquivo salvo" 30
+tap "^Fechar$"
+tap "DSC00014.JPG, foto"
+sleep 3
+shot 7-foto-aberta
+tap "Baixar para o celular"
+wait_for "1 arquivo salvo" 30
+tap "^Ver$"
+wait_for "C0002.MP4, vídeo"
+wait_for "DSC00014.JPG, foto"
+sleep 3
+shot 8-no-celular
+adb pull /sdcard/DCIM/TWB "$OUT/TWB" > /dev/null || { echo "FALHOU: nada em DCIM/TWB"; exit 1; }
+cmp "$OUT/TWB/C0002.MP4" test/amostra.mp4 || { echo "FALHOU: vídeo diferente"; exit 1; }
+[ "$(head -c 2 "$OUT/TWB/DSC00014.JPG" | xxd -p)" = ffd8 ] || { echo "FALHOU: foto não é JPEG"; exit 1; }
+if [ "$(ls "$OUT/TWB" | wc -l)" -ne 2 ]; then echo "FALHOU: sobrou arquivo"; ls -la "$OUT/TWB"; exit 1; fi
+echo "  ok  vídeo idêntico e foto no celular"
+
 # Sai e volta: a câmera do celular reabre e a conexão continua.
 adb shell input keyevent HOME
 sleep 3
 adb shell am start -W -n io.github.twb/.MainActivity > /dev/null
 tap "^Medir$"
-tap "Medir de novo"
+tap "Medir de novo"  # agora na conexão que também mostra o cartão
 sleep 2
 tap "Medir a luz"
 wait_for "Aplicado na ZV-E10"

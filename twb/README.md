@@ -1,11 +1,12 @@
-# TWB: balanço de branco do celular para a Sony ZV-E10, por Wi-Fi
+# TWB: balanço de branco e transferência de arquivos da Sony ZV-E10, por Wi-Fi
 
 App Android. Você aponta o celular para a cena, toca no botão e o balanço de branco (Kelvin e G-M)
-vai direto para a câmera. Os balanços podem ser salvos com nome e reaplicados com um toque.
+vai direto para a câmera. Os balanços podem ser salvos com nome e reaplicados com um toque. O app também
+mostra as fotos e os vídeos do cartão, com miniaturas, e baixa os originais para a galeria.
 
 **Versão de teste.** Conexão, Kelvin e G-M já foram aceitos por uma ZV-E10 de verdade (firmware 2.02,
-Galaxy S23 FE com Android 16). A calibração pela imagem ao vivo só foi testada contra a câmera
-simulada. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*.
+Galaxy S23 FE com Android 16). A calibração pela imagem ao vivo e a transferência de arquivos só foram
+testadas contra a câmera simulada. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*.
 
 ## Como usar
 
@@ -20,6 +21,10 @@ simulada. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*
 - **Calibração**: o sensor do celular não vê a cor igual ao da Sony. O celular mede uma folha branca e
   o app muda o Kelvin e o G-M da ZV-E10, olhando a imagem ao vivo dela, até a folha ficar neutra. A
   diferença vira a correção das próximas medições.
+- **Fotos e vídeos** (aba **Fotos**): a ZV-E10 só mostra o cartão na **Conexão com smartphone**, com o
+  **PC Remoto Desligado**; a rede e a senha são outras. Na aba **Câmera**, escolha *Fotos e vídeos* antes
+  de conectar. Os arquivos vão para `DCIM/TWB`. O TWB só lê o cartão, nunca apaga. Vídeo sem miniatura na
+  câmera aparece com um ícone até ser baixado; aí o Android faz a miniatura.
 - **Correção à mão**: ajuste no − e no + e toque em *Usar esta correção nas próximas medições*.
 - Enquanto conectado, a câmera grava as fotos só no cartão; ao desconectar pelo app, o destino volta
   ao que era. Se a conexão cair antes, confira o *Destino de salvamento* no menu PC Remoto.
@@ -33,11 +38,18 @@ simulada. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*
     relendo a lista de propriedades. Códigos conforme o libgphoto2; no ajuste fino, conforme a
     referência do Camera Remote SDK da Sony, `0xC0` = 0 e cada unidade vale 0,25 casa (para cima é G
     ou A, para baixo é M ou B).
+  - `SonyCard`: lista, miniaturas (`0xD8B1`, `GetThumb` ou o JPEG ao lado do vídeo), prévia (`0xD8B0`) e
+    download (`GetObject`, direto para o disco). Tenta uma sessão comum; se o cartão não aparece, pede o
+    modo de transferência (`0x9210` e `0x9212`). A leitura em pedaços não funciona no firmware 2.02 (dado
+    do projeto CamPort), então um arquivo interrompido recomeça do zero.
   - `Calibrator`: a calibração, pela imagem ao vivo (objeto `0xFFFFC002`).
   - `WhiteMath`: ganhos do sensor → cor da luz → Kelvin e distância até a curva da luz branca (G-M).
 - `src/`: Android.
   - `Meter`: Camera2; usa os ganhos de balanço automático e as matrizes de fábrica do sensor.
-  - `CameraLink`: entra no Wi-Fi da câmera (`WifiNetworkSpecifier`) e prende as conexões a ele.
+  - `CameraLink`: entra no Wi-Fi da câmera (`WifiNetworkSpecifier`), prende as conexões a ele e alterna
+    entre ajustes e cartão, porque a câmera só faz um por vez.
+  - `Album`: a pasta `DCIM/TWB` e as miniaturas do que já está no celular.
+  - `TransferService`: mantém a transferência com a tela apagada.
   - `MainActivity`: a imagem da câmera com a interface por cima.
 - `assets/ui/`: a interface (HTML, CSS e JavaScript, tudo dentro do APK).
 - `logo/`: a logo em SVG e PNG; `gerar.py` guarda a geometria.

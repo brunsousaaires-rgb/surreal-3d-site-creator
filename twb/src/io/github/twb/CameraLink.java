@@ -17,7 +17,11 @@ import io.github.twb.core.Calibrator;
 import io.github.twb.core.CameraException;
 import io.github.twb.core.PtpIp;
 import io.github.twb.core.SonyCamera;
+import io.github.twb.core.SonyCard;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -25,6 +29,7 @@ import java.net.Socket;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -34,11 +39,31 @@ import java.util.concurrent.TimeUnit;
 /**
  * A ligação com a ZV-E10: entra no Wi-Fi dela, abre a sessão e executa os pedidos, um por vez,
  * numa thread só.
+ *
+ * A câmera faz uma coisa de cada vez: ou recebe ajustes (`camera`) ou mostra o cartão (`card`).
+ * Trocar é fechar uma conexão e abrir a outra; cada pedido garante a de que precisa. Em PC Remoto só
+ * há ajustes; na "Conexão com smartphone" há o cartão e, se a câmera aceitar, os ajustes também.
  */
 final class CameraLink {
     interface Listener {
         /** state: off, wifi (entrando na rede), connecting, on */
         void onState(String state, String message, String model);
+
+        /** state: opening, reading, done, refused (sem cartão nesta conexão), error */
+        void onCard(String state, String message, int read, int total);
+
+        void onFiles(List<SonyCard.Item> items, boolean first);
+
+        void onThumb(int handle, boolean ok);
+
+        void onPreview(int handle, boolean ok);
+
+        void onTransfer(SonyCard.Item item, int index, int count, long bytes);
+
+        /** Fim de um arquivo. */
+        void onSaved(SonyCard.Item item, String error);
+
+        void onTransferEnd(int saved, int failed, String message);
 
         void onCamera(SonyCamera.White white);
 
@@ -55,8 +80,32 @@ final class CameraLink {
     private final ConnectivityManager cm;
     private final SharedPreferences prefs;
     private final Listener listener;
+    private final Context context;
+    private final Album album;
+    /** Miniaturas da câmera, guardadas para não pedir duas vezes. */
+    private final File thumbs;
     private final ScheduledExecutorService io = Executors.newSingleThreadScheduledExecutor();
     private volatile SonyCamera camera;
+    private volatile SonyCard card;
+    /** Onde está a câmera; null = desligado. Uma das conexões acima costuma estar aberta. */
+    private volatile Target target;
+    private String model = "";
+    /** Já se sabe que esta conexão não oferece um dos lados: não insiste. */
+    private boolean cardRefused;
+    /** O cartão já abriu nesta conexão: ela é a "Conexão com smartphone". */
+    private boolean cardSeen;
+    private volatile boolean controlRefused;
+    private volatile boolean wantCard;
+    private volatile boolean wifiGone;
+    private long lastTalk;
+
+    private final Map<Integer, SonyCard.Item> items = new java.util.concurrent.ConcurrentHashMap<Integer, SonyCard.Item>();
+    private int[] handles;
+    private int nextHandle;
+    private boolean pumping;
+    private volatile int[] wantedThumbs = {};
+    private volatile boolean transferring;
+    private volatile boolean cancelTransfer;
     private volatile Network joined;
     private volatile ConnectivityManager.NetworkCallback callback;
     private volatile CountDownLatch waiting;
@@ -71,6 +120,12 @@ final class CameraLink {
         this.cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
         this.prefs = prefs;
         this.listener = listener;
+        this.context = context;
+        this.album = new Album(context);
+        this.thumbs = new File(context.getCacheDir(), "miniaturas");
+        thumbs.mkdirs();
+        File[] old = thumbs.listFiles();
+        if (old != null && old.length > 4000) for (File f : old) f.delete();
         io.scheduleWithFixedDelay(new Runnable() {
             @Override
             public void run() {
@@ -84,8 +139,7 @@ final class CameraLink {
     }
 
     boolean isOn() {
-        SonyCamera c = camera;
-        return c != null && !c.isClosed();
+        return target != null;
     }
 
     /** Ao voltar para o app: confere já se a câmera ainda está lá. */
@@ -99,6 +153,21 @@ final class CameraLink {
     }
 
     private void poll() {
+        if (target == null) return;
+        if (wifiGone) {
+            lost("o Wi-Fi saiu do ar");
+            return;
+        }
+        SonyCard d = card;
+        if (d != null && System.nanoTime() - lastTalk > 8_000_000_000L) {
+            try {
+                lastTalk = System.nanoTime();
+                d.ping();
+            } catch (IOException | RuntimeException e) {
+                lost(e.getMessage());
+                return;
+            }
+        }
         SonyCamera c = camera;
         if (c == null || !foreground) return;
         try {
@@ -109,38 +178,49 @@ final class CameraLink {
                 listener.onCamera(w);
             }
         } catch (IOException | RuntimeException e) {
-            lost(e.getMessage());
+            if (c.isClosed()) lost(e.getMessage());
+            else listener.log("Leitura falhou: " + e.getMessage());
         }
     }
 
     private void lost(String why) {
-        SonyCamera c = camera;
-        if (c == null || !c.isClosed()) {
-            listener.log("Leitura falhou: " + why);
-            return;
-        }
-        camera = null;
-        lastSeen = "";
+        if (target == null) return;
+        closeSessions();
+        target = null;
         listener.log("Conexão perdida: " + why);
         listener.onState("off", "A conexão com a câmera caiu.", "");
     }
 
-    /** @param password senha do Wi-Fi da câmera; null = só tenta, em silêncio, se o celular já estiver na rede dela */
-    void connect(final String password) {
+    private void closeSessions() {
+        SonyCamera c = camera;
+        SonyCard d = card;
+        camera = null;
+        card = null;
+        lastSeen = "";
+        if (c != null) c.close();
+        if (d != null) d.close();
+    }
+
+    /**
+     * @param password senha do Wi-Fi da câmera; null = só tenta, em silêncio, se o celular já estiver na rede dela
+     * @param forCard a pessoa quer os arquivos, e não os ajustes
+     */
+    void connect(final String password, final boolean forCard) {
         cancelled = false;
+        wantCard = forCard;
         io.execute(new Runnable() {
             @Override
             public void run() {
                 if (isOn()) {
-                    listener.onState("on", "", camera.model);
+                    listener.onState("on", "", model);
                     return;
                 }
                 try {
                     if (password == null && find(allLocalNetworks(), false) == null) return;
                     doConnect(password == null ? "" : password);
                 } catch (IOException | RuntimeException e) {
-                    if (camera != null) camera.close();
-                    camera = null;
+                    closeSessions();
+                    target = null;
                     String m = e instanceof CameraException ? e.getMessage() : "Não consegui conectar: " + e.getMessage();
                     listener.log("Falhou: " + m);
                     listener.onState("off", cancelled ? "" : m, "");
@@ -166,37 +246,398 @@ final class CameraLink {
         if (cancelled) throw new CameraException("Cancelado.");
         if (t == null) {
             throw new CameraException(password.length() >= 8
-                    ? "Entrei no Wi-Fi, mas a câmera não respondeu. Confira se o PC Remoto está Ligado e a Conexão com smartphone está Desligada."
+                    ? "Entrei no Wi-Fi, mas a câmera não respondeu. Confira os passos em Preparar a ZV-E10."
                     : "Não achei a câmera. Digite a senha do Wi-Fi Direct dela ou entre na rede pelo Android.");
         }
-        final Target target = t;
-        listener.log("Câmera em " + target.address.getHostAddress());
-        PtpIp ptp = new PtpIp(new PtpIp.Connector() {
+        listener.log("Câmera em " + t.address.getHostAddress());
+        wifiGone = false;
+        cardRefused = false;
+        cardSeen = false;
+        controlRefused = false;
+        resetFiles();
+        IOException first = null;
+        for (int i = 0; i < 2 && camera == null && card == null; i++) {
+            try {
+                if (wantCard == (i == 0)) openCard(t);
+                else openControl(t);
+            } catch (IOException e) {
+                if (cancelled) throw new CameraException("Cancelado.");
+                listener.log((wantCard == (i == 0) ? "Cartão: " : "Ajustes: ") + e.getMessage());
+                // Sem cartão é só o PC Remoto ligado: o motivo que interessa é o da outra tentativa.
+                if (first == null || first instanceof SonyCard.NoCard) first = e;
+                pause(500);
+            }
+        }
+        if (camera == null && card == null) throw first;
+        if (cancelled) throw new CameraException("Cancelado.");
+        target = t;
+        listener.onState("on", "", model);
+        if (card != null) listFiles();
+        else if (wantCard) listener.onCard("refused", "", 0, 0);
+        poll();
+    }
+
+    private final SonyCamera.Log sessionLog = new SonyCamera.Log() {
+        @Override
+        public void log(String line) {
+            listener.log(line);
+        }
+    };
+
+    private PtpIp ptp(final Target t) {
+        PtpIp p = new PtpIp(new PtpIp.Connector() {
             @Override
             public Socket connect() throws IOException {
-                return open(target.network, target.address, 5000);
+                return open(t.network, t.address, 5000);
             }
         }, guid(), "TWB");
-        SonyCamera c = new SonyCamera(ptp, new SonyCamera.Log() {
-            @Override
-            public void log(String line) {
-                listener.log(line);
-            }
-        });
-        opening = ptp;
+        opening = p;
+        return p;
+    }
+
+    private void openCard(Target t) throws IOException {
+        SonyCard c = new SonyCard(ptp(t), sessionLog);
         try {
-            c.connect();
+            c.open();
+        } catch (SonyCard.NoCard e) {
+            cardRefused = true;
+            throw e;
         } finally {
             opening = null;
         }
-        if (cancelled) {
-            c.close();
-            throw new CameraException("Cancelado.");
+        card = c;
+        cardSeen = true;
+        model = c.model;
+        lastTalk = System.nanoTime();
+    }
+
+    /** Em PC Remoto basta abrir; na "Conexão com smartphone" a câmera pode querer que se peça o modo. */
+    private void openControl(Target t) throws IOException {
+        boolean byMode = cardSeen;
+        IOException first = null;
+        for (int i = 0; i < 2; i++, byMode = !byMode) {
+            SonyCamera c = new SonyCamera(ptp(t), sessionLog);
+            try {
+                c.connect(byMode);
+                camera = c;
+                model = c.model;
+                lastSeen = "";
+                return;
+            } catch (IOException e) {
+                if (first == null) first = e;
+                if (cancelled || !c.hasModes()) throw first;
+            } finally {
+                opening = null;
+            }
+            pause(500);
         }
-        camera = c;
-        lastSeen = "";
-        listener.onState("on", "", c.model);
-        poll();
+        controlRefused = true;
+        throw first;
+    }
+
+    private static void pause(int ms) throws IOException {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CameraException("Operação cancelada.");
+        }
+    }
+
+    private SonyCamera needControl() throws IOException {
+        if (camera != null && !camera.isClosed()) return camera;
+        Target t = target;
+        if (t == null) throw new CameraException("Câmera desconectada.");
+        if (!controlRefused) {
+            closeSessions();
+            pause(500); // a câmera precisa de um instante para aceitar a próxima conexão
+            try {
+                openControl(t);
+                return camera;
+            } catch (IOException e) {
+                listener.log("Ajustes: " + e.getMessage());
+                if (!controlRefused) throw e;
+            }
+        }
+        throw new CameraException("Nesta conexão a câmera só mostra o cartão. Para o balanço, desligue a Conexão com smartphone e ligue o PC Remoto nela.");
+    }
+
+    private SonyCard needCard() throws IOException {
+        if (card != null && !card.isClosed()) return card;
+        Target t = target;
+        if (t == null) throw new CameraException("Câmera desconectada.");
+        if (cardRefused) throw new CameraException("A ZV-E10 não liberou o cartão nesta conexão.");
+        closeSessions();
+        pause(500);
+        try {
+            openCard(t);
+        } catch (SonyCard.NoCard e) {
+            pause(500);
+            openControl(t);
+            throw e;
+        }
+        return card;
+    }
+
+    // ---- arquivos do cartão ----
+
+    private void resetFiles() {
+        items.clear();
+        handles = null;
+        nextHandle = 0;
+        wantedThumbs = new int[0];
+    }
+
+    /** Mostra o cartão: continua a lista de onde parou ou, com `again`, lê tudo de novo. */
+    void showCard(final boolean again) {
+        wantCard = true;
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (target == null) return;
+                if (cardRefused) {
+                    listener.onCard("refused", "", 0, 0);
+                    return;
+                }
+                if (!again && card != null && !card.isClosed() && handles != null) return;
+                try {
+                    listener.onCard("opening", "", 0, 0);
+                    needCard();
+                    if (again || handles == null) listFiles();
+                    else {
+                        listener.onCard(nextHandle >= handles.length ? "done" : "reading", "", nextHandle, handles.length);
+                        startPump();
+                    }
+                } catch (IOException | RuntimeException e) {
+                    cardFailed(e);
+                }
+            }
+        });
+    }
+
+    private void cardFailed(Exception e) {
+        listener.log("Cartão: " + e.getMessage());
+        if (cardRefused) listener.onCard("refused", "", 0, 0);
+        else listener.onCard("error", e.getMessage(), 0, 0);
+        if (card == null && camera == null) lost(e.getMessage());
+    }
+
+    private void listFiles() throws IOException {
+        resetFiles();
+        long t = System.nanoTime();
+        handles = card.handles();
+        listener.log("Cartão: " + handles.length + " itens em " + (System.nanoTime() - t) / 1_000_000 + " ms");
+        listener.onFiles(new ArrayList<SonyCard.Item>(), true);
+        listener.onCard("reading", "", 0, handles.length);
+        startPump();
+    }
+
+    private void startPump() {
+        if (pumping) return;
+        pumping = true;
+        io.execute(pump);
+    }
+
+    /** Um pouco de cada vez, para os outros pedidos entrarem no meio: miniaturas visíveis primeiro, depois a lista. */
+    private final Runnable pump = new Runnable() {
+        @Override
+        public void run() {
+            boolean more = false;
+            SonyCard c = card;
+            try {
+                if (c != null && !c.isClosed()) {
+                    more = oneThumb(c) || someFiles(c);
+                    lastTalk = System.nanoTime();
+                }
+            } catch (IOException | RuntimeException e) {
+                if (c.isClosed()) lost(e.getMessage());
+                else {
+                    listener.log("Cartão: " + e.getMessage());
+                    more = true;
+                }
+            }
+            pumping = more;
+            if (more) io.execute(this);
+        }
+    };
+
+    private boolean someFiles(SonyCard c) throws IOException {
+        if (handles == null || nextHandle >= handles.length) return false;
+        List<SonyCard.Item> found = new ArrayList<SonyCard.Item>();
+        try {
+            for (int i = 0; i < 12 && nextHandle < handles.length; i++) {
+                SonyCard.Item it = c.info(handles[nextHandle++]);
+                if (it == null) continue;
+                items.put(it.handle, it);
+                found.add(it);
+            }
+        } finally {
+            if (!found.isEmpty()) listener.onFiles(found, false);
+            boolean end = nextHandle >= handles.length;
+            listener.onCard(end ? "done" : "reading", "", nextHandle, handles.length);
+            if (end) listener.log("Cartão: lista completa, " + items.size() + " fotos e vídeos");
+        }
+        return true;
+    }
+
+    private boolean oneThumb(SonyCard c) throws IOException {
+        int[] wanted = wantedThumbs;
+        if (wanted.length == 0) return false;
+        wantedThumbs = java.util.Arrays.copyOfRange(wanted, 1, wanted.length);
+        SonyCard.Item it = items.get(wanted[0]);
+        if (it == null) return true;
+        File f = new File(thumbs, it.key());
+        if (!f.exists()) {
+            byte[] j = c.thumb(it);
+            if (j != null) store(f, j);
+        }
+        listener.onThumb(it.handle, f.exists());
+        return true;
+    }
+
+    private static void store(File f, byte[] data) throws IOException {
+        File part = new File(f.getPath() + ".part");
+        FileOutputStream o = new FileOutputStream(part);
+        try {
+            o.write(data);
+        } finally {
+            o.close();
+        }
+        if (!part.renameTo(f)) part.delete();
+    }
+
+    /** As miniaturas que estão na tela agora; substitui o pedido anterior. */
+    void wantThumbs(int[] ids) {
+        wantedThumbs = ids;
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (card != null) startPump();
+            }
+        });
+    }
+
+    /** Arquivo da miniatura ou da prévia já buscada (chamado pela thread do WebView). */
+    File image(int id, boolean preview) {
+        SonyCard.Item it = items.get(id);
+        return preview ? new File(context.getCacheDir(), "previa.jpg") : it == null ? null : new File(thumbs, it.key());
+    }
+
+    void preview(final int id) {
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                boolean ok = false;
+                try {
+                    SonyCard.Item it = items.get(id);
+                    byte[] j = it == null || target == null || transferring ? null : needCard().preview(it);
+                    if (j != null) {
+                        store(image(id, true), j);
+                        ok = true;
+                    }
+                } catch (IOException | RuntimeException e) {
+                    listener.log("Prévia: " + e.getMessage());
+                    if (card == null || card.isClosed()) lost(e.getMessage());
+                }
+                listener.onPreview(id, ok);
+            }
+        });
+    }
+
+    boolean isTransferring() {
+        return transferring;
+    }
+
+    void transfer(final int[] ids) {
+        if (transferring || ids.length == 0) return;
+        transferring = true;
+        cancelTransfer = false;
+        TransferService.start(context);
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                int saved = 0;
+                String message = "";
+                try {
+                    for (int i = 0; i < ids.length && !cancelTransfer; i++) {
+                        SonyCard.Item it = items.get(ids[i]);
+                        if (it == null) continue;
+                        message = fetch(it, i, ids.length);
+                        listener.onSaved(it, message.isEmpty() ? null : message);
+                        if (message.isEmpty()) saved++;
+                        else if (card == null) break; // sem câmera não adianta seguir
+                    }
+                    for (int i = 1; cancelTransfer && !cancelled && target != null && card == null; i++) {
+                        // Cancelar corta a conexão no meio do arquivo; a câmera leva um tempo para aceitar outra.
+                        try {
+                            pause(1000);
+                            needCard();
+                        } catch (IOException e) {
+                            if (i == 3) throw e;
+                        }
+                    }
+                } catch (IOException | RuntimeException e) {
+                    listener.log("Transferência: " + e.getMessage());
+                } finally {
+                    transferring = false;
+                    TransferService.stop(context);
+                    listener.onTransferEnd(saved, ids.length - saved, cancelTransfer ? "Transferência cancelada." : message);
+                    if (target != null && card == null && camera == null) lost("não voltei a conectar");
+                    else if (card != null) startPump();
+                }
+            }
+        });
+    }
+
+    /** @return vazio se deu certo; senão, o motivo */
+    private String fetch(final SonyCard.Item it, final int index, final int count) {
+        String why = "";
+        for (int attempt = 0; attempt < 3 && !cancelTransfer; attempt++) {
+            try {
+                if (attempt > 0) pause(1000 * attempt);
+                final SonyCard c = needCard();
+                SonyCard.Item now = c.info(it.handle);
+                if (now == null || !now.key().equals(it.key())) return "O cartão mudou. Atualize a lista e tente de novo.";
+                if (Album.freeBytes() < it.size + (100L << 20)) return "O celular está sem espaço para " + it.name + ".";
+                final long t = System.nanoTime();
+                album.save(it, new Album.Writer() {
+                    @Override
+                    public void write(OutputStream out) throws IOException {
+                        c.download(it, out, new PtpIp.Progress() {
+                            private long next;
+
+                            @Override
+                            public void received(long bytes) {
+                                long n = System.nanoTime();
+                                if (n < next && bytes < it.size) return;
+                                next = n + 250_000_000L;
+                                listener.onTransfer(it, index, count, bytes);
+                                TransferService.progress(context, (index + 1) + " de " + count + " · " + it.name,
+                                        (int) (bytes * 100 / Math.max(1, it.size)));
+                            }
+                        });
+                    }
+                });
+                lastTalk = System.nanoTime();
+                double s = (System.nanoTime() - t) / 1e9;
+                listener.log(String.format(java.util.Locale.ROOT, "%s: %.1f MB em %.1f s (%.1f MB/s)", it.name, it.size / 1e6, s, it.size / 1e6 / s));
+                return "";
+            } catch (IOException | RuntimeException e) {
+                why = e.getMessage() == null ? e.toString() : e.getMessage();
+                listener.log(it.name + ": " + why);
+                if (card != null && !card.isClosed()) return why; // a conexão está boa: insistir não muda nada
+                card = null;
+                if (wifiGone) return "O Wi-Fi da câmera saiu do ar.";
+            }
+        }
+        return cancelTransfer ? "Cancelado." : why;
+    }
+
+    void cancelTransfer() {
+        if (!transferring) return;
+        cancelTransfer = true;
+        SonyCard c = card;
+        if (c != null) c.abort();
     }
 
     /** Pede ao Android para entrar na rede da câmera; ele mostra uma janela para a pessoa confirmar. */
@@ -230,6 +671,7 @@ final class CameraLink {
                 if (!n.equals(joined)) return;
                 joined = null;
                 listener.log("O Wi-Fi da câmera saiu do ar");
+                wifiGone = true;
                 check();
             }
         };
@@ -383,23 +825,26 @@ final class CameraLink {
 
     /** @param gm casas: positivo = G, negativo = M */
     void apply(final int id, final int kelvin, final double gm) {
+        if (transferring) {
+            listener.onApplied(id, null, "Espere a transferência terminar para mudar o balanço.");
+            return;
+        }
         io.execute(new Runnable() {
             @Override
             public void run() {
-                SonyCamera c = camera;
-                if (c == null) {
-                    listener.onApplied(id, null, "Câmera desconectada.");
-                    return;
-                }
                 try {
-                    SonyCamera.White w = c.apply(kelvin, gm);
-                    listener.onApplied(id, w, null);
+                    listener.onApplied(id, needControl().apply(kelvin, gm), null);
                 } catch (IOException | RuntimeException e) {
                     listener.onApplied(id, null, e.getMessage());
-                    if (c.isClosed()) lost(e.getMessage());
+                    dropped(e);
                 }
             }
         });
+    }
+
+    /** Depois de um erro nos ajustes: se a conexão também acabou, avisa. */
+    private void dropped(Exception e) {
+        if (camera != null ? camera.isClosed() : card == null && !controlRefused) lost(e.getMessage());
     }
 
     /** Acha o branco da folha na imagem da própria câmera, partindo do que o celular mediu. */
@@ -407,24 +852,15 @@ final class CameraLink {
         io.execute(new Runnable() {
             @Override
             public void run() {
-                SonyCamera c = camera;
-                if (c == null) {
-                    listener.onCalibrated(null, "Câmera desconectada.");
-                    return;
-                }
-                Calibrator k = new Calibrator(c, EYE, new SonyCamera.Log() {
-                    @Override
-                    public void log(String line) {
-                        listener.log(line);
-                    }
-                });
-                calibrating = k;
                 try {
+                    if (transferring) throw new CameraException("Espere a transferência terminar para calibrar.");
+                    Calibrator k = new Calibrator(needControl(), EYE, sessionLog);
+                    calibrating = k;
                     listener.onCalibrated(k.run(kelvin, gm), null);
                 } catch (IOException | RuntimeException e) {
                     listener.log("Calibração falhou: " + e.getMessage());
                     listener.onCalibrated(null, e instanceof CameraException ? e.getMessage() : "A calibração parou: " + e.getMessage());
-                    if (c.isClosed()) lost(e.getMessage());
+                    dropped(e);
                 } finally {
                     calibrating = null;
                 }
@@ -462,6 +898,7 @@ final class CameraLink {
         cancelled = true;
         Calibrator k = calibrating;
         if (k != null) k.cancel = true;
+        cancelTransfer();
         CountDownLatch w = waiting;
         if (w != null) w.countDown();
         PtpIp p = opening;
@@ -469,10 +906,8 @@ final class CameraLink {
         io.execute(new Runnable() {
             @Override
             public void run() {
-                SonyCamera c = camera;
-                camera = null;
-                lastSeen = "";
-                if (c != null) c.close();
+                closeSessions();
+                target = null;
                 release();
                 listener.onState("off", "", "");
             }

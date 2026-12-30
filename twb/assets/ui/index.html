@@ -11,6 +11,10 @@
   <symbol id="i-medir" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.6"/></symbol>
   <symbol id="i-salvos" viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.7" r="2.4"/></symbol>
   <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.3-2h5.4L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z"/><circle cx="12" cy="13" r="3.4"/></symbol>
+  <symbol id="i-fotos" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="m4.5 16.5 4.5-4.5 3.5 3.5 2.5-2.5 4.5 4"/><circle cx="15" cy="9.3" r="1.2"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z" fill="currentColor"/></symbol>
+  <symbol id="i-de-novo" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 4v4.5h-4.5"/></symbol>
+  <symbol id="i-fechar" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="i-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-enviar" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -77,14 +81,55 @@
   <p id="vazio">Nenhum balanço salvo ainda. Meça uma cena, toque em Salvar e dê um nome, como “Quadra, noite”.</p>
 </main>
 
+<main id="fotos" class="pagina">
+  <h1>Fotos <em id="fotos-estado" role="status"></em></h1>
+  <div class="troca" id="onde">
+    <button type="button" data-onde="camera">Na câmera</button>
+    <button type="button" data-onde="celular">No celular</button>
+  </div>
+  <div id="filtro">
+    <button type="button" data-tipo="">Tudo</button>
+    <button type="button" data-tipo="foto">Fotos</button>
+    <button type="button" data-tipo="video">Vídeos</button>
+    <button type="button" id="reler" aria-label="Ler o cartão de novo"><svg><use href="#i-de-novo"/></svg></button>
+  </div>
+  <section class="vidro bloco" id="fotos-aviso">
+    <p></p>
+    <button type="button" class="botao cheio"></button>
+  </section>
+  <div id="galeria"></div>
+</main>
+
 <main id="camera" class="pagina">
   <h1>Câmera <em id="cam-estado"></em></h1>
   <section class="vidro bloco" id="bloco-conexao">
     <p id="cam-msg" role="status"></p>
+    <div class="troca" id="modo">
+      <button type="button" data-modo="pc">Balanço</button>
+      <button type="button" data-modo="smart">Fotos e vídeos</button>
+    </div>
     <label id="campo-senha">Senha do Wi-Fi Direct
       <input id="senha" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="63">
     </label>
     <button id="conectar" type="button" class="botao cheio"></button>
+  </section>
+  <section class="vidro bloco">
+    <h2>Preparar a ZV-E10</h2>
+    <ol data-para="pc">
+      <li>MENU → Rede → <b>Conexão com smartphone</b>: Desligada.</li>
+      <li>MENU → Rede → <b>Função PC Remoto</b> → método de conexão: <b>Wi-Fi Direct</b>.</li>
+      <li>No mesmo menu, <b>PC Remoto: Ligado</b>.</li>
+      <li>Abra <b>Info. Wi-Fi Direct</b>: a senha que aparece é a que você digita aqui.</li>
+      <li>Toque em Conectar e escolha a rede que começa com DIRECT.</li>
+    </ol>
+    <ol data-para="smart">
+      <li>MENU → Rede → <b>Função PC Remoto</b> → <b>PC Remoto: Desligado</b>.</li>
+      <li>MENU → Rede → <b>Conexão com smartphone</b>: ligue.</li>
+      <li>No mesmo menu, abra <b>Conexão</b>. Aparece um QR Code: aperte o botão <b>Excluir</b> (lixeira) para ver a rede e a senha.</li>
+      <li>Digite aqui essa senha. A rede não é a mesma do PC Remoto.</li>
+      <li>Toque em Conectar e escolha a rede que começa com DIRECT.</li>
+    </ol>
+    <button id="wifi" type="button" class="botao">Abrir Wi-Fi do Android</button>
   </section>
   <section class="vidro bloco">
     <h2>Calibrar com folha branca</h2>
@@ -95,17 +140,6 @@
     </div>
     <button id="calibrar" type="button" class="botao"></button>
   </section>
-  <section class="vidro bloco">
-    <h2>Preparar a ZV-E10</h2>
-    <ol>
-      <li>MENU → Rede → <b>Conexão com smartphone</b>: Desligada.</li>
-      <li>MENU → Rede → <b>Função PC Remoto</b> → método de conexão: <b>Wi-Fi Direct</b>.</li>
-      <li>No mesmo menu, <b>PC Remoto: Ligado</b>.</li>
-      <li>Abra <b>Info. Wi-Fi Direct</b>: a senha que aparece é a que você digita aqui.</li>
-      <li>Toque em Conectar e escolha a rede que começa com DIRECT.</li>
-    </ol>
-    <button id="wifi" type="button" class="botao">Abrir Wi-Fi do Android</button>
-  </section>
   <details class="vidro bloco">
     <summary>Diagnóstico</summary>
     <pre id="registro"></pre>
@@ -113,12 +147,27 @@
   </details>
 </main>
 
+<div id="barra" hidden>
+  <p><b></b><span></span></p>
+  <button type="button" id="barra-nao"></button>
+  <button type="button" id="barra-sim"></button>
+  <i><i></i></i>
+</div>
+
 <nav class="vidro">
   <canvas aria-hidden="true"></canvas>
   <button type="button" data-ir="medir"><svg><use href="#i-medir"/></svg>Medir</button>
   <button type="button" data-ir="salvos"><svg><use href="#i-salvos"/></svg>Salvos</button>
+  <button type="button" data-ir="fotos"><svg><use href="#i-fotos"/></svg>Fotos</button>
   <button type="button" data-ir="camera"><svg><use href="#i-camera"/></svg>Câmera</button>
 </nav>
+
+<div id="visor" role="dialog" aria-label="Arquivo da câmera" hidden>
+  <button id="visor-fechar" type="button" aria-label="Fechar"><svg><use href="#i-fechar"/></svg></button>
+  <figure><img alt=""><svg><use href="#i-video"/></svg></figure>
+  <p><b></b><span></span></p>
+  <button id="visor-baixar" type="button" class="botao cheio"></button>
+</div>
 
 <div id="folha" hidden>
   <form class="vidro">

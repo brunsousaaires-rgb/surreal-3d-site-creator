@@ -17,6 +17,7 @@ public final class SonyCamera implements Closeable {
     static final int OP_GET_OBJECT_INFO = 0x1008;
     static final int OP_GET_OBJECT = 0x1009;
     static final int OP_SDIO_CONNECT = 0x9201;
+    static final int OP_SDIO_OPEN_SESSION = 0x9210;
     static final int OP_GET_EXT_DEVICE_INFO = 0x9202;
     static final int OP_SET_EXT_PROP = 0x9205;
     static final int OP_GET_ALL_PROPS = 0x9209;
@@ -68,6 +69,7 @@ public final class SonyCamera implements Closeable {
 
     private final PtpIp ptp;
     private final Log log;
+    private DeviceInfo device;
     private Long previousDestination;
     /** Quanto esperar a câmera confirmar um valor. */
     public int confirmMs = 3000;
@@ -86,15 +88,29 @@ public final class SonyCamera implements Closeable {
         return r;
     }
 
+    /** A câmera aceita escolher o modo da sessão ao abrir (na "Conexão com smartphone"). */
+    public boolean hasModes() {
+        return device != null && device.has(OP_SDIO_OPEN_SESSION);
+    }
+
     public void connect() throws IOException {
+        connect(false);
+    }
+
+    /** @param byMode abre pedindo o modo de controle, como o aplicativo da Sony faz fora do PC Remoto */
+    public void connect(boolean byMode) throws IOException {
         try {
             ptp.open();
             log.log("Conexão aberta com \"" + ptp.cameraName + "\"");
-            boolean sdio = readDeviceInfo(call(OP_GET_DEVICE_INFO).data);
-            if (!sdio) {
+            device = new DeviceInfo(call(OP_GET_DEVICE_INFO).data);
+            model = device.model;
+            firmware = device.firmware;
+            if (!device.has(OP_SDIO_CONNECT)) {
                 throw new CameraException("A câmera respondeu, mas não está em PC Remoto. Nela: MENU → Rede → Função PC Remoto → PC Remoto: Ligado.");
             }
-            PtpIp.Response open = ptp.transaction(OP_OPEN_SESSION, new int[] {1}, null);
+            PtpIp.Response open = byMode
+                    ? ptp.transaction(OP_SDIO_OPEN_SESSION, new int[] {1, 0}, null)
+                    : ptp.transaction(OP_OPEN_SESSION, new int[] {1}, null);
             if (open.code != RC_OK && open.code != RC_SESSION_ALREADY_OPEN) {
                 throw new CameraException(String.format("A câmera não abriu a sessão (0x%04X).", open.code), open.code);
             }
@@ -109,6 +125,7 @@ public final class SonyCamera implements Closeable {
             log.log(String.format("%s, firmware %s, protocolo 0x%03X", model, firmware, protocol));
 
             Map<Integer, SonyProps.Prop> props = waitProps();
+            if (!props.containsKey(P_WHITE_BALANCE)) throw new CameraException("A câmera conectou, mas não liberou o balanço de branco.");
             for (int code : new int[] {P_WHITE_BALANCE, P_COLOR_TEMP, P_GREEN_MAGENTA, P_AMBER_BLUE, P_SAVE_DESTINATION, P_PRIORITY}) {
                 SonyProps.Prop p = props.get(code);
                 log.log(p == null ? String.format("0x%04X não informada", code) : p.toString());
@@ -118,39 +135,6 @@ public final class SonyCamera implements Closeable {
             ptp.close();
             throw e;
         }
-    }
-
-    private boolean readDeviceInfo(byte[] d) throws IOException {
-        ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
-        try {
-            b.getShort();
-            b.getInt();
-            b.getShort();
-            str(b);
-            b.getShort();
-            boolean sdio = false;
-            for (int n = b.getInt(); n > 0; n--) sdio |= (b.getShort() & 0xffff) == OP_SDIO_CONNECT;
-            for (int list = 0; list < 4; list++) for (int n = b.getInt(); n > 0; n--) b.getShort();
-            String maker = str(b);
-            model = str(b);
-            firmware = str(b);
-            if (!maker.toLowerCase(java.util.Locale.ROOT).contains("sony")) {
-                throw new CameraException("Esta câmera (" + maker + " " + model + ") não é Sony.");
-            }
-            return sdio;
-        } catch (java.nio.BufferUnderflowException e) {
-            throw new CameraException("Não entendi a identificação da câmera.");
-        }
-    }
-
-    private static String str(ByteBuffer b) {
-        int n = b.get() & 0xff;
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < n; i++) {
-            char c = b.getChar();
-            if (c != 0) sb.append(c);
-        }
-        return sb.toString();
     }
 
     /** Logo depois de conectar, a lista pode vir vazia por um instante. */
@@ -168,8 +152,8 @@ public final class SonyCamera implements Closeable {
     }
 
     /**
-     * Em PC Remoto a câmera pode guardar cada foto na memória à espera do computador. O TWB não
-     * baixa fotos, então pede para gravar só no cartão enquanto está conectado.
+     * Em PC Remoto a câmera pode guardar cada foto na memória à espera do computador. O TWB só
+     * busca fotos do cartão, então pede para gravar só no cartão enquanto está conectado.
      */
     private void keepPhotosOnCard(Map<Integer, SonyProps.Prop> props) {
         SonyProps.Prop p = props.get(P_SAVE_DESTINATION);

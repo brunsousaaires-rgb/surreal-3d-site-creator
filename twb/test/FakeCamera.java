@@ -25,6 +25,16 @@ class FakeCamera {
     volatile int delayMs = 120;
     volatile boolean locked; // aceita e ignora, como em Auto inteligente
     volatile boolean pcRemote = true;
+    /** "Conexão com smartphone": o cartão aparece (em PC Remoto, não). */
+    volatile boolean smart;
+    /** O cartão aparece numa sessão comum; se não, só depois do pedido da Sony. */
+    volatile boolean plainCard = true;
+    /** Na "Conexão com smartphone", aceita também o controle. */
+    volatile boolean smartControl = true;
+    volatile int slowMs;
+    final java.util.Map<Integer, Obj> card = new java.util.TreeMap<Integer, Obj>();
+    private String session = "";
+    private boolean transfer;
     volatile boolean requirePairing;
     volatile boolean noTint;
     volatile boolean verbose;
@@ -57,6 +67,67 @@ class FakeCamera {
         });
         t.setDaemon(true);
         t.start();
+    }
+
+    static class Obj {
+        int handle;
+        int format;
+        String name;
+        String date;
+        byte[] data;
+        byte[] thumb;
+        byte[] sonyThumb;
+        byte[] preview;
+        boolean huge; // finge 4 GB ou mais: o campo normal do tamanho não basta
+    }
+
+    Obj add(int handle, int format, String name, String date, byte[] data) {
+        Obj o = new Obj();
+        o.handle = handle;
+        o.format = format;
+        o.name = name;
+        o.date = date;
+        o.data = data;
+        card.put(handle, o);
+        return o;
+    }
+
+    static byte[] picture(int w, int h, float hue, String text) throws IOException {
+        java.awt.image.BufferedImage im = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = im.createGraphics();
+        g.setPaint(new java.awt.GradientPaint(0, 0, java.awt.Color.getHSBColor(hue, .5f, .95f), w, h, java.awt.Color.getHSBColor(hue + .12f, .8f, .35f)));
+        g.fillRect(0, 0, w, h);
+        g.setColor(java.awt.Color.WHITE);
+        g.fillOval(w / 3, h / 4, h / 2, h / 2);
+        g.setFont(g.getFont().deriveFont(h / 6f));
+        g.drawString(text, w / 20f, h * .95f);
+        g.dispose();
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(im, "jpg", o);
+        return o.toByteArray();
+    }
+
+    /** Um cartão como o da ZV-E10: pastas, JPEG, RAW, vídeos, miniatura do vídeo num arquivo ao lado, XML e proxy. */
+    void fillCard() throws IOException {
+        smart = true;
+        add(0x10001, 0x3001, "DCIM", "", new byte[0]);
+        add(0x10002, 0x3001, "100MSDCF", "", new byte[0]);
+        for (int i = 1; i <= 14; i++) {
+            String n = String.format("DSC%05d", i);
+            Obj o = add(0x20000 + i, 0x3801, n + ".JPG", String.format("202612%02dT1530%02d", i < 9 ? 28 : 29, i), picture(1200, 800, i / 14f, n));
+            o.thumb = picture(160, 120, i / 14f, "" + i);
+            o.sonyThumb = i == 13 ? picture(120, 160, i / 14f, "" + i) : o.thumb;
+            o.preview = picture(810, 540, i / 14f, n);
+        }
+        byte[] raw = new byte[3 << 20];
+        new java.util.Random(7).nextBytes(raw);
+        add(0x20020, 0xB101, "DSC00014.ARW", "20261229T153014", raw).thumb = card.get(0x2000e).thumb;
+        byte[] clip = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("test/amostra.mp4"));
+        add(0x30001, 0xB982, "C0001.MP4", "20261229T160000", clip);
+        add(0x30002, 0xB982, "C0002.MP4", "20261230T090000", clip).thumb = picture(160, 120, .6f, "C2");
+        add(0x30003, 0x3000, "C0001M01.XML", "20261229T160000", new byte[900]);
+        add(0x30004, 0x3801, "C0001T01.JPG", "20261229T160000", picture(160, 90, .1f, "C1"));
+        add(0x30005, 0xB982, "C0002S03.MP4", "20261230T090000", clip);
     }
 
     int port() {
@@ -129,8 +200,15 @@ class FakeCamera {
                         s.close();
                         return;
                     }
+                    if (smart && cmd != null) { // só um aplicativo por vez
+                        send(s, 5, new W().n(2, 4).b());
+                        s.close();
+                        return;
+                    }
                     cmd = s;
                     phase = 0;
+                    session = "";
+                    transfer = false;
                     W w = new W().n(7, 4).raw(new byte[16]);
                     for (char c : "ZV-E10\0".toCharArray()) w.n(c, 2);
                     send(s, 2, w.n(0x10000, 4).b());
@@ -159,6 +237,8 @@ class FakeCamera {
             }
         } catch (IOException e) {
             // cliente saiu
+        } finally {
+            if (s == cmd) cmd = null;
         }
     }
 
@@ -181,15 +261,51 @@ class FakeCamera {
         switch (op) {
             case 0x1001:
                 W w = new W().n(100, 2).n(0x11, 4).n(100, 2).str("Sony PTP Extensions").n(0, 2);
-                w = pcRemote ? w.arr(0x1001, 0x1002, 0x1008, 0x1009, 0x9201, 0x9202, 0x9205, 0x9209) : w.arr(0x1001, 0x1002);
+                if (smart) w = w.arr(0x1001, 0x1002, 0x1003, 0x1004, 0x1005, 0x1007, 0x1008, 0x1009, 0x100a, 0x9201, 0x9202, 0x9205, 0x9209, 0x9210, 0x9212, 0x9801, 0x9803);
+                else w = pcRemote ? w.arr(0x1001, 0x1002, 0x1008, 0x1009, 0x9201, 0x9202, 0x9205, 0x9209) : w.arr(0x1001, 0x1002);
                 out = w.arr(0xc201).arr(0x5005).arr().arr(0x3801).str("Sony Corporation").str("ZV-E10").str("2.02").str("123").b();
                 break;
             case 0x1002:
                 if (tid != 0) rc = 0x2005;
+                session = "comum";
                 break;
             case 0x1003:
                 closedCleanly = true;
+                session = "";
                 break;
+            case 0x9210:
+                if (!smart) rc = 0x2005;
+                else if (!session.isEmpty()) rc = 0x201e;
+                else session = p[1] == 1 ? "cartao" : "controle";
+                phase = 0;
+                break;
+            case 0x9212:
+                if (!session.equals("cartao") || phase != 3) rc = 0x2002;
+                else transfer = p[1] == 1;
+                break;
+            case 0x1004:
+                if (smart && (plainCard ? session.equals("comum") : transfer)) out = new W().n(2, 4).n(0x10001, 4).n(0x20000, 4).b();
+                else rc = 0x2013;
+                break;
+            case 0x1007: {
+                W hw = new W().n(card.size(), 4);
+                for (int h : card.keySet()) hw.n(h, 4);
+                out = hw.b();
+                break;
+            }
+            case 0x100a:
+                if (!card.containsKey(p[0])) rc = 0x2009;
+                else if (card.get(p[0]).thumb == null) rc = 0x2010;
+                else out = card.get(p[0]).thumb;
+                break;
+            case 0x9803: {
+                Obj o = card.get(p[0]);
+                byte[] v = o == null ? null : p[1] == 0xd8b1 ? o.sonyThumb : p[1] == 0xd8b0 ? o.preview : null;
+                if (o != null && p[1] == 0xdc04) out = new W().n(o.data.length, 8).b();
+                else if (v == null) rc = 0xa80a;
+                else out = new W().n(v.length, 4).raw(v).b();
+                break;
+            }
             case 0x9201:
                 if (p[0] != phase + 1) rc = 0x2002;
                 phase = p[0];
@@ -199,14 +315,24 @@ class FakeCamera {
                 out = new W().n(0x12c, 2).arr(0x5005, 0xd20f).arr(0xd2c1).b();
                 break;
             case 0x9209:
-                out = props();
+                out = smart && (!smartControl || !session.equals("controle")) ? new byte[8] : props();
                 break;
             case 0x1008:
+                if (card.containsKey(p[0])) {
+                    Obj o = card.get(p[0]);
+                    out = new W().n(0x10001, 4).n(o.format, 2).n(0, 2).n(o.huge ? 0xffffffffL : o.data.length, 4).raw(new byte[40]).str(o.name).str(o.date).str("").b();
+                    break;
+                }
                 if (p[0] != 0xffffc002 || noLive) rc = 0x2009;
                 else if (++liveCalls % 5 == 0) rc = 0x200f; // "rápido demais"
                 else out = new byte[64];
                 break;
             case 0x1009:
+                if (card.containsKey(p[0])) {
+                    big(s, tid, card.get(p[0]).data);
+                    send(s, 7, new W().n(rc, 2).n(tid, 4).b());
+                    return;
+                }
                 if (p[0] != 0xffffc002 || noLive) rc = 0x2009;
                 else out = liveView();
                 break;
@@ -242,6 +368,24 @@ class FakeCamera {
             send(s, 12, new W().n(tid, 4).raw(java.util.Arrays.copyOfRange(out, half, out.length)).b());
         }
         send(s, 7, new W().n(rc, 2).n(tid, 4).b());
+    }
+
+    /** O arquivo inteiro num pacote só, como a câmera faz. */
+    private void big(Socket s, int tid, byte[] d) throws IOException {
+        send(s, 9, new W().n(tid, 4).n(d.length, 8).b());
+        java.io.OutputStream o = s.getOutputStream();
+        o.write(new W().n(12 + (long) d.length, 4).n(12, 4).n(tid, 4).b());
+        for (int i = 0; i < d.length; i += 65536) {
+            o.write(d, i, Math.min(65536, d.length - i));
+            if (slowMs > 0) {
+                try {
+                    Thread.sleep(slowMs);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }
+        o.flush();
     }
 
     /** Folha branca no centro e fundo colorido em volta, com a cor que o balanço atual daria. */
@@ -285,6 +429,7 @@ class FakeCamera {
     public static void main(String[] a) throws Exception {
         FakeCamera c = new FakeCamera(15740);
         c.verbose = true;
+        c.fillCard();
         System.out.println("ZV-E10 simulada em 127.0.0.1:" + c.port());
         Thread.sleep(Long.MAX_VALUE);
     }

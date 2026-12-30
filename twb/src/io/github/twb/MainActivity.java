@@ -29,14 +29,20 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import io.github.twb.core.Calibrator;
 import io.github.twb.core.SonyCamera;
+import io.github.twb.core.SonyCard;
 import io.github.twb.core.WhiteMath;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -46,6 +52,8 @@ import org.json.JSONObject;
  */
 public final class MainActivity extends Activity implements Meter.Listener, CameraLink.Listener {
     private static final String ORIGIN = "https://twb.invalid/";
+    private static final String NOTIFY = "android.permission.POST_NOTIFICATIONS";
+    private static final int ASK_NOTIFY = 2;
     private static final int ASK_CAMERA = 1;
     /** Miniatura da imagem, para o vidro fosco dos painéis. */
     private static final int GLASS_W = 36;
@@ -55,6 +63,7 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
     private WebView web;
     private Meter meter;
     private CameraLink link;
+    private Album album;
     private SharedPreferences prefs;
     private Bitmap glass;
     private boolean resumed;
@@ -105,6 +114,7 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
         });
 
         meter = new Meter(this, preview, this);
+        album = new Album(this);
         link = new CameraLink(this, prefs, this);
         log("TWB " + BuildInfo.VERSION_NAME + " · Android " + Build.VERSION.RELEASE + " · " + Build.MODEL);
         web.loadUrl(ORIGIN + "index.html");
@@ -236,6 +246,48 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
     }
 
     @Override
+    public void onCard(String state, String message, int read, int total) {
+        send(event("card", "state", state, "msg", message, "read", read, "total", total));
+    }
+
+    /** Na interface o identificador vai sem sinal. */
+    private static long id(int handle) {
+        return handle & 0xffffffffL;
+    }
+
+    @Override
+    public void onFiles(List<SonyCard.Item> items, boolean first) {
+        JSONArray a = new JSONArray();
+        for (SonyCard.Item i : items) a.put(event("file", "id", id(i.handle), "name", i.name, "size", i.size, "date", i.date, "kind", i.kind));
+        send(event("files", "items", a, "first", first));
+    }
+
+    @Override
+    public void onThumb(int handle, boolean ok) {
+        send(event("thumb", "id", id(handle), "ok", ok));
+    }
+
+    @Override
+    public void onPreview(int handle, boolean ok) {
+        send(event("preview", "id", id(handle), "ok", ok));
+    }
+
+    @Override
+    public void onTransfer(SonyCard.Item i, int index, int count, long bytes) {
+        send(event("transfer", "id", id(i.handle), "index", index, "count", count, "bytes", bytes));
+    }
+
+    @Override
+    public void onSaved(SonyCard.Item i, String error) {
+        send(event("saved", "id", id(i.handle), "error", error));
+    }
+
+    @Override
+    public void onTransferEnd(int saved, int failed, String message) {
+        send(event("transferEnd", "saved", saved, "failed", failed, "msg", message));
+    }
+
+    @Override
     public void onApplied(int id, SonyCamera.White w, String error) {
         if (w == null) send(event("applied", "id", id, "error", error == null ? "A câmera não respondeu." : error));
         else send(event("applied", "id", id, "k", w.kelvin, "gm", w.gm, "warning", w.warning));
@@ -301,14 +353,72 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
         }
 
         @JavascriptInterface
-        public void connect(String password) {
-            link.connect(password);
+        public void connect(String password, boolean forCard) {
+            link.connect(password, forCard);
+        }
+
+        @JavascriptInterface
+        public void showCard(boolean again) {
+            link.showCard(again);
+        }
+
+        @JavascriptInterface
+        public void thumbs(String ids) {
+            link.wantThumbs(ids(ids));
+        }
+
+        @JavascriptInterface
+        public void preview(double id) {
+            link.preview((int) (long) id);
+        }
+
+        @JavascriptInterface
+        public void transfer(String ids) {
+            // Sem esta permissão transfere igual; só não mostra o andamento nas notificações.
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(NOTIFY) != PackageManager.PERMISSION_GRANTED && prefs.getString("avisos", "").isEmpty()) {
+                prefs.edit().putString("avisos", "pedido").apply();
+                requestPermissions(new String[] {NOTIFY}, ASK_NOTIFY);
+            }
+            link.transfer(ids(ids));
+        }
+
+        @JavascriptInterface
+        public void cancelTransfer() {
+            link.cancelTransfer();
+        }
+
+        /** O que já foi transferido, em JSON. */
+        @JavascriptInterface
+        public String album() {
+            return album.list().toString();
+        }
+
+        /** @return false se nenhum app do celular abre este arquivo */
+        @JavascriptInterface
+        public boolean open(String id) {
+            try {
+                album.open(id);
+                return true;
+            } catch (android.content.ActivityNotFoundException e) {
+                return false;
+            }
+        }
+
+        private int[] ids(String json) {
+            try {
+                JSONArray a = new JSONArray(json);
+                int[] r = new int[a.length()];
+                for (int i = 0; i < r.length; i++) r[i] = (int) a.getLong(i);
+                return r;
+            } catch (JSONException e) {
+                return new int[0];
+            }
         }
 
         /** Ao abrir o app: liga sozinho se o celular já estiver no Wi-Fi da câmera. */
         @JavascriptInterface
-        public void connectIfNear() {
-            link.connect(null);
+        public void connectIfNear(boolean forCard) {
+            link.connect(null, forCard);
         }
 
         @JavascriptInterface
@@ -382,6 +492,8 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
             if (url.startsWith(ORIGIN) && !url.contains("..")) {
                 String path = r.getUrl().getPath().substring(1);
                 try {
+                    InputStream image = image(path);
+                    if (image != null) return new WebResourceResponse("image/jpeg", null, image);
                     return new WebResourceResponse(mime(path), path.endsWith(".ttf") ? null : "utf-8", getAssets().open("ui/" + path));
                 } catch (IOException e) {
                     // cai no vazio
@@ -393,6 +505,15 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
         @Override
         public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
             return true;
+        }
+
+        /** Miniaturas: camera/ID e previa/ID vêm da ZV-E10; celular/ID, da galeria. */
+        private InputStream image(String path) throws IOException {
+            if (path.startsWith("celular/")) return new ByteArrayInputStream(album.thumb(path.substring(8)));
+            boolean preview = path.startsWith("previa/");
+            if (!preview && !path.startsWith("camera/")) return null;
+            File f = link.image((int) Long.parseLong(path.substring(7)), preview);
+            return f == null ? new ByteArrayInputStream(new byte[0]) : new FileInputStream(f);
         }
 
         private String mime(String p) {

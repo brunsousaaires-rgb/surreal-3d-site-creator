@@ -43,11 +43,18 @@ public final class PtpIp implements Closeable {
     public static final class Response {
         public final int code;
         public final byte[] data;
+        /** Bytes entregues ao destino de um download. */
+        public final long streamed;
 
-        Response(int code, byte[] data) {
+        Response(int code, byte[] data, long streamed) {
             this.code = code;
             this.data = data;
+            this.streamed = streamed;
         }
+    }
+
+    public interface Progress {
+        void received(long bytes);
     }
 
     private final Connector connector;
@@ -85,18 +92,27 @@ public final class PtpIp implements Closeable {
 
     private static final class Packet {
         int type;
+        long length;
         ByteBuffer body;
     }
 
     private static Packet read(DataInputStream in) throws IOException {
+        return readBody(in, readHeader(in));
+    }
+
+    private static Packet readHeader(DataInputStream in) throws IOException {
         byte[] h = new byte[8];
         in.readFully(h);
         ByteBuffer hb = ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN);
-        int len = hb.getInt();
         Packet p = new Packet();
+        p.length = hb.getInt() & 0xffffffffL;
         p.type = hb.getInt();
-        if (len < 8 || len > MAX_PACKET) throw new CameraException("Resposta inválida da câmera (pacote de " + len + " bytes).");
-        byte[] body = new byte[len - 8];
+        return p;
+    }
+
+    private static Packet readBody(DataInputStream in, Packet p) throws IOException {
+        if (p.length < 8 || p.length > MAX_PACKET) throw new CameraException("Resposta inválida da câmera (pacote de " + p.length + " bytes).");
+        byte[] body = new byte[(int) p.length - 8];
         in.readFully(body);
         p.body = ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN);
         return p;
@@ -201,10 +217,19 @@ public final class PtpIp implements Closeable {
      *
      * @param send dados do celular para a câmera, ou null
      */
-    public synchronized Response transaction(int op, int[] params, byte[] send) throws IOException {
+    public Response transaction(int op, int[] params, byte[] send) throws IOException {
+        return guarded(op, params, send, null, null);
+    }
+
+    /** Como `transaction`, mas os dados vão para `sink` à medida que chegam, sem limite de tamanho. */
+    public Response download(int op, int[] params, OutputStream sink, Progress progress) throws IOException {
+        return guarded(op, params, null, sink, progress);
+    }
+
+    private synchronized Response guarded(int op, int[] params, byte[] send, OutputStream sink, Progress progress) throws IOException {
         if (closed || cmd == null) throw new CameraException("Sem conexão com a câmera.");
         try {
-            return exchange(op, params, send);
+            return exchange(op, params, send, sink, progress);
         } catch (IOException e) {
             // No meio de uma operação não há como retomar o fluxo de bytes: a conexão acabou.
             close();
@@ -213,7 +238,7 @@ public final class PtpIp implements Closeable {
         }
     }
 
-    private Response exchange(int op, int[] params, byte[] send) throws IOException {
+    private Response exchange(int op, int[] params, byte[] send, OutputStream sink, Progress progress) throws IOException {
         int id = op == 0x1002 ? 0 : ++tid; // OpenSession usa transaction id 0
         ByteBuffer b = le(10 + params.length * 4);
         b.putInt(send != null ? 2 : 1).putShort((short) op).putInt(id); // fase de dados: 2 = celular → câmera
@@ -224,8 +249,14 @@ public final class PtpIp implements Closeable {
             out.write(packet(END_DATA, le(4 + send.length).putInt(id).put(send).array()));
         }
         ByteArrayOutputStream data = null;
+        long streamed = 0;
         while (true) {
-            Packet p = read(in);
+            Packet p = readHeader(in);
+            if (sink != null && (p.type == DATA || p.type == END_DATA)) {
+                streamed = stream(p.length, sink, streamed, progress);
+                continue;
+            }
+            readBody(in, p);
             switch (p.type) {
                 case START_DATA:
                     data = new ByteArrayOutputStream();
@@ -239,7 +270,7 @@ public final class PtpIp implements Closeable {
                     break;
                 case CMD_RESPONSE:
                     if (p.body.remaining() < 2) throw new CameraException("Resposta incompleta da câmera.");
-                    return new Response(p.body.getShort() & 0xffff, data == null ? new byte[0] : data.toByteArray());
+                    return new Response(p.body.getShort() & 0xffff, data == null ? new byte[0] : data.toByteArray(), streamed);
                 case PING:
                     out.write(packet(PONG, new byte[0]));
                     break;
@@ -249,6 +280,27 @@ public final class PtpIp implements Closeable {
                     throw new CameraException("Pacote inesperado da câmera (tipo " + p.type + ").");
             }
         }
+    }
+
+    /** Um pacote pode trazer o arquivo inteiro (vários GB): passa em pedaços de 64 KB. */
+    private long stream(long length, OutputStream sink, long done, Progress progress) throws IOException {
+        long left = length - 12;
+        if (left < 0) throw new CameraException("Dados inesperados da câmera.");
+        in.readFully(new byte[4]); // transaction id
+        byte[] buf = new byte[65536];
+        while (left > 0) {
+            int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+            if (n < 0) throw new java.io.EOFException();
+            try {
+                sink.write(buf, 0, n);
+            } catch (IOException e) {
+                throw new CameraException("O celular não conseguiu gravar o arquivo. Confira o espaço livre.");
+            }
+            left -= n;
+            done += n;
+            if (progress != null) progress.received(done);
+        }
+        return done;
     }
 
     public boolean isClosed() {

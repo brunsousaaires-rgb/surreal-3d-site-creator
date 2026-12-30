@@ -13,7 +13,7 @@ const mime = { html: 'text/html', css: 'text/css', js: 'text/javascript', svg: '
 function nativo() {
   const store = JSON.parse(localStorage.store || '{}')
   const later = (e, ms) => setTimeout(() => TWB.on(e), ms)
-  window.cam = { on: false, k: 5500, gm: 0, mode: false, erro: '', luz: { k: 5327, gm: -0.6 }, chamadas: [] }
+  window.cam = { on: false, k: 5500, gm: 0, mode: false, erro: '', album: [], luz: { k: 5327, gm: -0.6 }, chamadas: [] }
   window.Native = {
     ready: () => later({ t: 'insets', top: 32, bottom: 20 }, 0),
     load: (k) => store[k] || '',
@@ -21,12 +21,13 @@ function nativo() {
     meter: (on) => (cam.meter = on),
     measure: () => later({ t: 'measured', ...cam.luz, approx: false, settled: true }, 60),
     connectIfNear: () => {},
-    connect(senha) {
-      cam.chamadas.push('connect ' + senha)
+    connect(senha, cartao) {
+      cam.chamadas.push(`connect ${senha} ${cartao}`)
       later({ t: 'link', state: 'connecting', msg: 'Procurando a câmera' }, 0)
       if (senha === 'errada123') return later({ t: 'link', state: 'off', msg: 'Não entrei no Wi-Fi da câmera.' }, 40)
       cam.on = true
       later({ t: 'link', state: 'on', model: 'ZV-E10' }, 40)
+      if (cartao) return Native.showCard(true)
       later({ t: 'camera', kelvinMode: cam.mode, k: cam.k, gm: cam.gm }, 60)
     },
     disconnect: () => ((cam.on = false), later({ t: 'link', state: 'off' }, 0)),
@@ -36,6 +37,57 @@ function nativo() {
       Object.assign(cam, { k, gm, mode: true })
       later({ t: 'applied', id, k, gm, warning: null }, 40)
     },
+    showCard(again) {
+      cam.chamadas.push('showCard ' + again)
+      if (cam.semCartao) return later({ t: 'card', state: 'refused' }, 50)
+      if (cam.lido && !again) return
+      cam.lido = true
+      const itens = []
+      const add = (id, name, date, size, kind) => itens.push({ id, name, date, size, kind })
+      // fora de ordem, como no cartão: as pastas de vídeo vêm depois
+      for (let i = 40; i > 0; i--) add(1000 + i, `DSC${String(i).padStart(5, '0')}.JPG`, `202612${i > 9 ? 29 : 28}T15${String(i).padStart(2, '0')}00`, 9e6 + i * 1e5, 'foto')
+      add(1100, 'DSC00040.ARW', '20261229T154000', 25e6, 'raw')
+      add(4294967295, 'C0002.MP4', '20261230T090000', 5.1e9, 'video')
+      add(2001, 'C0001.MP4', '20261229T153030', 320e6, 'video')
+      later({ t: 'files', items: [], first: true }, 60)
+      for (let i = 0; i < itens.length; i += 12) {
+        later({ t: 'files', items: itens.slice(i, i + 12), first: false }, 70 + i)
+        later({ t: 'card', state: i + 12 < itens.length ? 'reading' : 'done', read: Math.min(i + 12, itens.length), total: itens.length }, 71 + i)
+      }
+      cam.itens = itens
+    },
+    thumbs(ids) {
+      cam.pedidas = JSON.parse(ids)
+      cam.pedidas.forEach((id, n) => later({ t: 'thumb', id, ok: id !== 2001 }, 10 + n * 4))
+    },
+    preview: (id) => later({ t: 'preview', id, ok: true }, 60),
+    transfer(ids) {
+      ids = JSON.parse(ids)
+      cam.chamadas.push('transfer ' + ids.join())
+      let t = 0
+      let falhas = 0
+      cam.timers = []
+      ids.forEach((id, index) => {
+        const it = cam.itens.find((x) => x.id === id)
+        for (let p = 0; p <= 4; p++) cam.timers.push(later({ t: 'transfer', id, index, count: ids.length, bytes: (it.size * p) / 4 }, (t += 60)))
+        const ruim = id === cam.ruim
+        cam.timers.push(
+          setTimeout(() => {
+            if (!ruim) cam.album.unshift({ id: (it.kind === 'video' ? 'v' : 'i') + id, name: it.name, size: it.size, added: 1798624800, kind: it.kind })
+            TWB.on({ t: 'saved', id, error: ruim ? 'O celular está sem espaço.' : null })
+          }, (t += 20)),
+        )
+        falhas += ruim
+      })
+      cam.timers.push(later({ t: 'transferEnd', saved: ids.length - falhas, failed: falhas, msg: falhas ? 'O celular está sem espaço.' : '' }, t + 20))
+      cam.pedido = ids
+    },
+    cancelTransfer() {
+      cam.timers.forEach(clearTimeout)
+      later({ t: 'transferEnd', saved: 0, failed: cam.pedido.length, msg: 'Transferência cancelada.' }, 30)
+    },
+    album: () => JSON.stringify(cam.album),
+    open: (id) => (cam.chamadas.push('open ' + id), true),
     calibrate(k, gm) {
       cam.chamadas.push(`calibrate ${k} ${gm}`)
       later({ t: 'calibrated', ...cam.cal }, 400)
@@ -47,6 +99,13 @@ function nativo() {
 
 ;(async () => {
   const server = http.createServer((q, r) => {
+    // miniaturas e prévias: no app vêm do lado nativo
+    const im = /^\/(camera|previa|celular)\/\w*?(\d+)/.exec(q.url)
+    if (im) {
+      const [w, h] = im[1] === 'previa' ? [1616, 1080] : [160, 120]
+      return r.writeHead(200, { 'content-type': 'image/svg+xml' }).end(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 160 120"><rect width="160" height="120" fill="hsl(${(im[2] * 47) % 360} 45% 45%)"/><path d="M0 120 60 50l35 40 20-20 45 50z" fill="#0006"/><circle cx="118" cy="32" r="13" fill="#fffc"/></svg>`)
+    }
     const f = path.join(root, new URL(q.url, 'http://x').pathname.replace(/^\/$/, '/index.html'))
     if (!f.startsWith(root) || !fs.existsSync(f)) return r.writeHead(404).end()
     r.writeHead(200, { 'content-type': mime[f.split('.').pop()] }).end(fs.readFileSync(f))
@@ -55,7 +114,7 @@ function nativo() {
   const url = `http://127.0.0.1:${server.address().port}/`
   const b = await chromium.launch()
 
-  for (const [w, h] of [[384, 832], [360, 640], [412, 915]]) {
+  const tamanho = async ([w, h]) => {
     const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
     const p = await ctx.newPage()
     const erros = []
@@ -215,10 +274,96 @@ function nativo() {
     await p.tap('#calibrar') // desistir volta para a aba Câmera
     await p.tap('#guia button')
     assert.equal(await p.evaluate(() => document.body.dataset.tab), 'camera')
+
+    // fotos: em PC Remoto explica; trocar a conexão usa outra senha
+    await p.tap('[data-ir=fotos]')
+    assert.match(await txt('#fotos-aviso p'), /não mostra o cartão/)
+    await shot('20-fotos-pc-remoto')
+    await p.tap('#fotos-aviso button')
+    await p.waitForSelector('#campo-senha:not([hidden])')
+    assert.equal(await p.inputValue('#senha'), '')
+    assert.match(await txt('#cam-msg'), /Prepare a câmera/)
+    assert.match(await p.innerText('ol[data-para=smart]'), /Excluir/)
+    assert.ok(await p.isHidden('ol[data-para=pc]'))
+    await shot('21-fotos-conectar')
+    await p.fill('#senha', 'cartao99')
+    await p.tap('#conectar')
+    await p.waitForSelector('#status[data-s=on]')
+    assert.ok(await cam(() => window.cam.chamadas.includes('connect cartao99 true')))
+    await p.tap('[data-ir=fotos]')
+    await p.waitForFunction(() => document.querySelectorAll('.mini').length === 43)
+    assert.equal(await txt('#fotos-estado'), '43 arquivos no cartão')
+    assert.deepStrictEqual(await p.$$eval('#galeria h2', (h) => h.map((x) => x.textContent.slice(0, 6))), ['30 dez', '29 dez', '28 dez'])
+    assert.deepStrictEqual(await p.$$eval('.mini', (c) => c.slice(0, 3).map((x) => x.item.name)), ['C0002.MP4', 'DSC00040.JPG', 'DSC00040.ARW'])
+    await p.waitForSelector('.mini.pronta')
+    await p.waitForTimeout(500)
+    assert.ok((await cam(() => window.cam.pedidas.length)) < 40, 'só pede as miniaturas visíveis')
+    await shot('22-fotos')
+
+    // vídeo sem miniatura na câmera: ícone até baixar, depois a do celular
+    await p.tap('[data-tipo=video]')
+    assert.equal(await p.locator('.mini').count(), 2)
+    await p.waitForTimeout(250)
+    assert.equal(await p.locator('.mini.pronta').count(), 1)
+    await p.locator('.mini .marca').nth(1).tap()
+    assert.match(await txt('#barra'), /1 escolhido320 MB/)
+    await shot('23-escolhido')
+    await p.tap('#barra-sim')
+    await p.waitForFunction(() => /1 de 1 · C0001/.test(document.querySelector('#barra').textContent))
+    await shot('24-baixando')
+    await p.waitForFunction(() => /1 arquivo salvo/.test(document.querySelector('#barra').textContent))
+    await p.waitForFunction(() => document.querySelectorAll('.mini.pronta').length === 2)
+    assert.equal(await p.locator('.mini.baixada').count(), 1)
+    await shot('25-baixado')
+    await p.tap('#barra-sim')
+    assert.equal(await p.getAttribute('[data-onde=celular]', 'aria-pressed'), 'true')
+    await p.locator('.mini .ver').first().tap()
+    assert.ok(await cam(() => window.cam.chamadas.includes('open v2001')))
+    await p.tap('[data-onde=camera]')
+    await p.tap('[data-tipo=""]')
+
+    // foto grande antes de baixar; depois de baixada, abre no celular
+    await p.locator('.mini .ver').nth(1).tap()
+    await p.waitForFunction(() => /previa/.test(document.querySelector('#visor img').src))
+    await shot('26-visor')
+    await p.tap('#visor-baixar')
+    await p.waitForFunction(() => /arquivo salvo/.test(document.querySelector('#barra').textContent))
+    await p.tap('#barra-nao')
+    assert.ok(await p.isHidden('#barra'))
+    await p.locator('.mini .ver').nth(1).tap()
+    assert.equal(await txt('#visor-baixar'), 'Abrir no celular')
+    assert.equal(await p.evaluate(() => TWB.back()), true)
+    assert.ok(await p.isHidden('#visor'))
+
+    // um dia inteiro, com um arquivo que falha: dá para repetir só ele
+    await cam(() => (window.cam.ruim = 1005))
+    await p.locator('[data-escolhe-dia]').nth(2).tap()
+    assert.match(await txt('#barra b'), /9 escolhidos/)
+    await p.tap('#barra-sim')
+    await p.waitForFunction(() => /sem espaço/.test(document.querySelector('#barra').textContent), null, { timeout: 8000 })
+    assert.match(await txt('#barra span'), /8 salvos, 1 faltando/)
+    await shot('27-faltou')
+    await p.tap('#barra-sim')
+    await p.waitForFunction(() => window.cam.chamadas.at(-1) === 'transfer 1005')
+    await p.tap('#barra-nao')
+    await p.waitForFunction(() => /cancelada/.test(document.querySelector('#barra').textContent))
+    await p.tap('#barra-nao')
+
+    // medir nesta conexão também envia; e a queda limpa a galeria
+    await p.tap('[data-ir=medir]')
+    await p.tap('#disparo')
+    await p.waitForSelector('#envio[data-s=ok]')
+    await p.tap('[data-ir=fotos]')
+    await p.evaluate(() => TWB.on({ t: 'link', state: 'off', msg: '' }))
+    assert.equal(await p.locator('.mini').count(), 0)
+    await shot('28-fotos-desligada')
+    await p.tap('#fotos-aviso button') // a senha já está guardada: conecta direto
+    await p.waitForSelector('#status[data-s=on]')
     assert.deepStrictEqual(erros, [])
     console.log(`  ok  ${w}x${h}`)
     await ctx.close()
   }
+  await Promise.all([[384, 832], [360, 640], [412, 915]].map(tamanho))
   await b.close()
   server.close()
 })().catch((e) => {

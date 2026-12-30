@@ -30,6 +30,8 @@ const st = {
   medindo: false,
   proximoId: 1,
   pedidos: new Map(),
+  /** Que conexão a pessoa escolheu: pc (PC Remoto) ou smart (Conexão com smartphone, que mostra o cartão). */
+  modo: ler('modo', 'pc'),
 }
 
 // ---- contas ----
@@ -89,7 +91,7 @@ function pintaResultado() {
   $('#bolinha').style.transform = `translateY(${(-r.gm / GM_MAX) * ($('.cores').clientHeight / 2)}px)`
   const nome = st.modelo || 'ZV-E10'
   const envio = {
-    fora: ['fora', 'i-enviar', 'Conectar a câmera para enviar'],
+    fora: ['fora', 'i-enviar', st.link === 'on' ? `Enviar para a ${nome}` : 'Conectar a câmera para enviar'],
     indo: ['indo', '', `Enviando para a ${nome}`],
     ok: ['ok', 'i-ok', `Aplicado na ${nome}`],
     erro: ['erro', 'i-aviso', 'Não aplicou. Tocar para tentar de novo'],
@@ -207,12 +209,23 @@ function pintaLink() {
   $('#status').dataset.s = s
   $('#status span').textContent = { off: 'Conectar', wifi: 'Entrando no Wi-Fi', connecting: 'Conectando', on: nome }[s]
   $('#cam-estado').textContent = { off: 'desconectada', wifi: 'entrando no Wi-Fi', connecting: 'conectando', on: `${nome} conectada` }[s]
-  $('#campo-senha').hidden = s !== 'off'
+  $('#campo-senha').hidden = $('#modo').hidden = s !== 'off'
   $('#conectar').textContent = { off: 'Conectar', on: 'Desconectar' }[s] || 'Cancelar'
   $('#conectar').classList.toggle('cheio', s === 'off')
   pintaCamera()
   pintaCal()
 }
+
+const chaveSenha = () => (st.modo === 'smart' ? 'senhaFotos' : 'senha')
+/** Cada conexão da câmera tem a sua rede e a sua senha. */
+function trocaModo(modo) {
+  st.modo = modo
+  guardar('modo', modo)
+  for (const b of document.querySelectorAll('[data-modo]')) b.setAttribute('aria-pressed', b.dataset.modo === modo)
+  for (const l of document.querySelectorAll('[data-para]')) l.hidden = l.dataset.para !== modo
+  $('#senha').value = ler(chaveSenha(), '')
+}
+const conecta = (senha) => Native.connect(senha, st.modo === 'smart')
 
 function pintaCamera() {
   const c = st.camera
@@ -253,6 +266,261 @@ function pintaCorrecao() {
   $('#cor-texto').textContent = `As medições saem com ${k < 0 ? '−' : '+'}${fmtK(Math.abs(k))} K (em 5.500 K) e G-M ${fmtGm(arredGm(gm))}, ${st.calibrado ? 'pela calibração' : 'como você ajustou'}.`
 }
 
+// ---- fotos e vídeos ----
+const fo = {
+  onde: 'camera',
+  tipo: '',
+  estado: '', // do cartão: opening, reading, done, refused, error
+  msg: '',
+  lidos: 0,
+  total: 0,
+  itens: new Map(), // na câmera, por id
+  locais: new Map(), // no celular, por id
+  baixados: new Map(), // nome e tamanho → id no celular
+  escolhidos: new Set(),
+  celulas: new Map(),
+  visiveis: new Set(),
+  indo: null, // transferência em curso
+  fim: null, // resultado da última
+  aberto: null,
+}
+const lista = () => (fo.onde === 'camera' ? fo.itens : fo.locais)
+const chave = (i) => `${i.name.replace(/ \(\d+\)(?=\.\w+$)/, '')}/${i.size}`
+const noFiltro = (i) => !fo.tipo || (i.kind === 'video') === (fo.tipo === 'video')
+const fmtTam = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : `${b < 1e7 ? (b / 1e6).toFixed(1).replace('.', ',') : Math.round(b / 1e6)} MB`)
+const plural = (n, um, muitos) => `${fmtK(n)} ${n === 1 ? um : muitos}`
+const soma = (ids) => ids.reduce((t, id) => t + (fo.itens.get(id)?.size || 0), 0)
+
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+function fmtDia(d) {
+  if (!/^\d{8}/.test(d)) return 'Sem data'
+  const ano = d.slice(0, 4)
+  return `${+d.slice(6, 8)} ${MESES[d.slice(4, 6) - 1]}${ano === String(new Date().getFullYear()) ? '' : ` ${ano}`}`
+}
+
+function leCelular() {
+  const dois = (n) => String(n).padStart(2, '0')
+  fo.locais.clear()
+  fo.baixados.clear()
+  for (const i of JSON.parse(Native.album())) {
+    const d = new Date(i.added * 1000)
+    i.date = `${d.getFullYear()}${dois(d.getMonth() + 1)}${dois(d.getDate())}T${dois(d.getHours())}${dois(d.getMinutes())}${dois(d.getSeconds())}`
+    i.local = true
+    fo.locais.set(i.id, i)
+    fo.baixados.set(chave(i), i.id)
+  }
+}
+
+function abreFotos() {
+  leCelular()
+  if (st.link === 'on' && (st.modo === 'smart' || fo.itens.size)) Native.showCard(false)
+  montaGaleria()
+}
+
+/** Endereço da miniatura, ou vazio enquanto não houver. */
+function miniatura(i) {
+  if (i.local) return `celular/${i.id}`
+  if (i.mini === 'ok') return `camera/${i.id}?${encodeURIComponent(i.name + i.date)}`
+  const local = fo.baixados.get(chave(i)) // vídeo sem miniatura na câmera: usa a do celular
+  return local ? `celular/${local}` : ''
+}
+
+const olho = new IntersectionObserver(
+  (es) => {
+    for (const e of es) {
+      const id = e.target.item.id
+      if (e.isIntersecting) fo.visiveis.add(id)
+      else fo.visiveis.delete(id)
+      if (e.isIntersecting) pintaMini(e.target)
+    }
+    pedeMinis()
+  },
+  { root: $('#fotos'), rootMargin: '150px 0px' },
+)
+
+let espera = 0
+function pedeMinis() {
+  if (fo.onde !== 'camera') return
+  clearTimeout(espera)
+  espera = setTimeout(() => {
+    const ids = [...fo.visiveis].filter((id) => fo.itens.has(id) && !fo.itens.get(id).mini)
+    if (ids.length) Native.thumbs(JSON.stringify(ids))
+  }, 90)
+}
+
+function pintaMini(c) {
+  const i = c.item
+  const url = miniatura(i)
+  if (url && fo.visiveis.has(i.id) && c.url !== url) {
+    c.url = url
+    const im = c.querySelector('img')
+    im.onload = () => c.classList.add('pronta')
+    im.onerror = () => c.classList.remove('pronta')
+    im.src = url
+  }
+  const tem = !i.local && fo.baixados.has(chave(i))
+  const sim = fo.escolhidos.has(i.id)
+  c.classList.toggle('baixada', tem)
+  c.classList.toggle('escolhida', sim)
+  c.querySelector('.ver').setAttribute('aria-label', `${i.name}, ${{ foto: 'foto', raw: 'foto RAW', video: 'vídeo' }[i.kind]}, ${fmtTam(i.size)}${tem ? ', já no celular' : ''}`)
+  c.querySelector('.marca')?.setAttribute('aria-pressed', sim)
+}
+
+function celula(i) {
+  const c = document.createElement('div')
+  c.className = 'mini'
+  c.item = i
+  c.innerHTML =
+    `<button type="button" class="ver"><svg><use href="#i-${i.kind === 'video' ? 'video' : 'fotos'}"/></svg><img alt="" decoding="async"></button>` +
+    `<small>${i.kind === 'video' ? '<svg><use href="#i-video"/></svg>Vídeo' : i.kind === 'raw' ? 'RAW' : ''}</small>` +
+    (i.local ? '' : '<svg class="tem"><use href="#i-ok"/></svg><button type="button" class="marca"><i><svg><use href="#i-ok"/></svg></i></button>')
+  if (!i.local) c.querySelector('.marca').setAttribute('aria-label', `Escolher ${i.name}`)
+  fo.celulas.set(i.id, c)
+  pintaMini(c)
+  olho.observe(c)
+  return c
+}
+
+/** Põe o arquivo no dia e na ordem certos (mais novo primeiro): a lista chega aos poucos e fora de ordem. */
+function encaixa(i) {
+  if (!noFiltro(i)) return
+  const dia = i.date.slice(0, 8)
+  const g = $('#galeria')
+  let s = [...g.children].find((x) => x.dataset.dia <= dia)
+  if (s?.dataset.dia !== dia) {
+    const novo = document.createElement('section')
+    novo.dataset.dia = dia
+    novo.innerHTML = `<header><h2>${fmtDia(dia)}</h2>${i.local ? '' : '<button type="button" data-escolhe-dia>Escolher o dia</button>'}</header><div class="minis"></div>`
+    g.insertBefore(novo, s || null)
+    s = novo
+  }
+  const minis = s.lastChild
+  const antes = (c) => c.item.date > i.date || (c.item.date === i.date && c.item.name > i.name)
+  let c = minis.lastChild
+  while (c && !antes(c)) c = c.previousSibling
+  minis.insertBefore(celula(i), c ? c.nextSibling : minis.firstChild)
+}
+
+function montaGaleria() {
+  olho.disconnect()
+  fo.visiveis.clear()
+  fo.celulas.clear()
+  $('#galeria').replaceChildren()
+  for (const i of [...lista().values()].sort((a, b) => (a.date < b.date ? 1 : -1))) encaixa(i)
+  pintaFotos()
+}
+
+function pintaFotos() {
+  const cam = fo.onde === 'camera'
+  const ligada = st.link === 'on'
+  for (const b of document.querySelectorAll('[data-onde]')) b.setAttribute('aria-pressed', b.dataset.onde === fo.onde)
+  for (const b of document.querySelectorAll('[data-tipo]')) b.setAttribute('aria-pressed', b.dataset.tipo === fo.tipo)
+  $('#reler').hidden = !cam || !ligada || fo.estado !== 'done' || !!fo.indo
+  const n = lista().size
+  let estado = cam ? (ligada ? plural(n, 'arquivo no cartão', 'arquivos no cartão') : 'direto do cartão da ZV-E10') : plural(n, 'arquivo na pasta TWB da galeria', 'arquivos na pasta TWB da galeria')
+  let aviso = ''
+  let botao = ''
+  if (!cam) {
+    if (!n) aviso = 'Nada transferido ainda. O que você baixar da câmera aparece aqui e na galeria do celular.'
+  } else if (st.link === 'wifi' || st.link === 'connecting') {
+    estado = 'conectando'
+  } else if (!ligada) {
+    aviso = 'Para ver as fotos e os vídeos, a ZV-E10 precisa estar em Conexão com smartphone, e não em PC Remoto.'
+    botao = 'Conectar'
+  } else if (fo.estado === 'opening') {
+    estado = 'abrindo o cartão'
+  } else if (fo.estado === 'reading') {
+    estado = `lendo o cartão: ${fmtK(fo.lidos)} de ${fmtK(fo.total)}`
+  } else if (fo.estado === 'error') {
+    aviso = fo.msg
+    botao = 'Tentar de novo'
+  } else if (fo.estado === 'refused' || !n) {
+    if (fo.estado === 'done') aviso = 'O cartão está sem fotos e vídeos.'
+    else {
+      estado = 'cartão fechado'
+      aviso = 'Nesta conexão a ZV-E10 não mostra o cartão. Na câmera, desligue o PC Remoto e ligue a Conexão com smartphone.'
+      botao = 'Trocar a conexão'
+    }
+  }
+  $('#fotos-estado').textContent = estado
+  $('#fotos-aviso').hidden = !aviso
+  $('#fotos-aviso p').textContent = aviso
+  $('#fotos-aviso button').textContent = botao
+  $('#fotos-aviso button').hidden = !botao
+  pintaBarra()
+}
+
+function pintaBarra() {
+  const { indo, fim } = fo
+  const n = fo.escolhidos.size
+  $('#barra').hidden = !indo && !fim && !n
+  $('#barra').classList.toggle('indo', !!indo)
+  $('#barra').classList.toggle('erro', !indo && !n && !!fim?.failed)
+  if ($('#barra').hidden) return
+  let t
+  if (indo) {
+    const i = fo.itens.get(indo.id)
+    const v = indo.vel ? ` · ${indo.vel.toFixed(1).replace('.', ',')} MB/s` : ''
+    t = [i ? `${indo.index + 1} de ${indo.count} · ${i.name}` : 'Preparando', i ? `${fmtTam(indo.bytes)} de ${fmtTam(i.size)}${v}` : '', indo.cancelando ? 'Parando' : 'Cancelar', '']
+    $('#barra > i > i').style.transform = `scaleX(${i ? Math.min(1, indo.bytes / i.size) : 0})`
+  } else if (n) t = [plural(n, 'escolhido', 'escolhidos'), fmtTam(soma([...fo.escolhidos])), 'Limpar', 'Baixar']
+  else if (fim.failed) t = [fim.msg || 'Nem tudo veio', `${plural(fim.saved, 'salvo', 'salvos')}, ${plural(fim.failed, 'faltando', 'faltando')}`, 'Fechar', fim.faltam.length ? 'Repetir' : '']
+  else t = [plural(fim.saved, 'arquivo salvo', 'arquivos salvos'), 'na galeria, pasta TWB', 'Fechar', 'Ver']
+  $('#barra b').textContent = t[0]
+  $('#barra span').textContent = t[1]
+  $('#barra-nao').textContent = t[2]
+  $('#barra-sim').textContent = t[3]
+  $('#barra-sim').hidden = !t[3]
+}
+
+function escolhe(ids, sim) {
+  fo.fim = null
+  for (const id of ids) {
+    if (sim) fo.escolhidos.add(id)
+    else fo.escolhidos.delete(id)
+    const c = fo.celulas.get(id)
+    if (c) pintaMini(c)
+  }
+  pintaBarra()
+}
+
+function baixa(ids) {
+  if (fo.indo || !ids.length) return
+  escolhe([...fo.escolhidos], false)
+  fo.fim = null
+  fo.indo = { id: 0, index: 0, count: ids.length, bytes: 0, vel: 0, faltam: new Set(ids) }
+  pintaFotos()
+  Native.transfer(JSON.stringify(ids))
+}
+
+function abreVisor(i) {
+  fo.aberto = i
+  const im = $('#visor img')
+  const url = miniatura(i)
+  im.hidden = !url
+  if (url) im.src = url
+  const d = i.date
+  $('#visor figure svg').style.display = i.kind === 'video' ? '' : 'none'
+  $('#visor b').textContent = i.name
+  $('#visor span').textContent = [fmtTam(i.size), fmtDia(d) + (d.length >= 13 ? `, ${d.slice(9, 11)}:${d.slice(11, 13)}` : '')].join(' · ')
+  pintaVisor()
+  $('#visor').hidden = false
+  if (i.kind === 'foto' && !fo.indo) Native.preview(i.id)
+}
+function pintaVisor() {
+  if (!fo.aberto) return
+  const tem = fo.baixados.has(chave(fo.aberto))
+  $('#visor-baixar').textContent = tem ? 'Abrir no celular' : fo.indo ? 'Baixando' : 'Baixar para o celular'
+  $('#visor-baixar').disabled = !tem && !!fo.indo
+}
+function fechaVisor() {
+  fo.aberto = null
+  $('#visor').hidden = true
+}
+function abreNoCelular(id) {
+  if (!Native.open(id)) $('#fotos-estado').textContent = 'nenhum app deste celular abre esse arquivo'
+}
+
 // ---- navegação ----
 function vai(tab) {
   st.tab = tab
@@ -262,6 +530,7 @@ function vai(tab) {
     else b.removeAttribute('aria-current')
   }
   if (tab === 'salvos') pintaSalvos()
+  if (tab === 'fotos') abreFotos()
   if (tab === 'camera') {
     pintaCorrecao()
     $('#registro').textContent = Native.log()
@@ -322,13 +591,23 @@ const eventos = {
       if (st.calibrando === 'mirar') fimCal()
       st.emUso = null
     }
-    $('#cam-msg').textContent = msg || ''
+    if (state === 'off') {
+      fo.estado = ''
+      fo.itens.clear()
+      fo.escolhidos.clear()
+      if (fo.indo) eventos.transferEnd({ saved: 0, failed: fo.indo.faltam.size, msg: msg || 'A conexão com a câmera caiu.' })
+      fechaVisor()
+      if (st.tab === 'fotos') montaGaleria()
+    } else if (st.tab === 'fotos') pintaFotos()
+    if (state !== 'off') st.dica = ''
+    $('#cam-msg').textContent = msg || st.dica || ''
     if (msg && state === 'off' && st.tab !== 'camera') vai('camera') // o motivo e o que conferir estão lá
     pintaLink()
     if (st.tab === 'camera') $('#registro').textContent = Native.log()
     if (st.tab === 'salvos') pintaSalvos()
     if (!st.res) return
-    if (state === 'on' && st.res.envio === 'fora') enviarResultado()
+    // Quem conectou para ver as fotos não quer a câmera saindo do cartão para receber uma medição antiga.
+    if (state === 'on' && st.res.envio === 'fora' && (st.modo === 'pc' || st.tab === 'medir')) enviarResultado()
     else if (state === 'off') {
       if (st.res.envio !== 'erro') st.res.envio = 'fora'
       pintaResultado()
@@ -343,6 +622,64 @@ const eventos = {
       if (st.tab === 'salvos') pintaSalvos()
     }
     pintaCamera()
+  },
+  card({ state, msg, read, total }) {
+    Object.assign(fo, { estado: state, msg, lidos: read, total })
+    if (state === 'done') {
+      // A miniatura de um vídeo pode estar num arquivo que só apareceu depois dele na lista.
+      for (const i of fo.itens.values()) if (i.mini === 'nao' && i.kind === 'video') i.mini = ''
+      pedeMinis()
+    }
+    if (st.tab === 'fotos') pintaFotos()
+  },
+  files({ items, first }) {
+    if (first) {
+      fo.itens.clear()
+      fo.escolhidos.clear()
+      if (fo.onde === 'camera') montaGaleria()
+    }
+    for (const i of items) {
+      fo.itens.set(i.id, i)
+      if (fo.onde === 'camera' && st.tab === 'fotos') encaixa(i)
+    }
+  },
+  thumb({ id, ok }) {
+    const i = fo.itens.get(id)
+    if (!i) return
+    i.mini = ok ? 'ok' : 'nao'
+    const c = fo.celulas.get(id)
+    if (c) pintaMini(c)
+  },
+  preview({ id, ok }) {
+    if (!ok || fo.aberto?.id !== id) return
+    $('#visor img').hidden = false
+    $('#visor img').src = `previa/${id}?${Date.now()}`
+  },
+  transfer({ id, index, count, bytes }) {
+    if (!fo.indo) return
+    const agora = Date.now()
+    if (fo.indo.id !== id || bytes < fo.indo.bytes) Object.assign(fo.indo, { id, desde: agora, base: bytes, vel: 0 })
+    Object.assign(fo.indo, { index, count, bytes })
+    if (agora - fo.indo.desde > 1500) fo.indo.vel = (bytes - fo.indo.base) / 1000 / (agora - fo.indo.desde)
+    pintaBarra()
+  },
+  saved({ id, error }) {
+    if (error) return
+    fo.indo?.faltam.delete(id)
+    leCelular()
+    const c = fo.celulas.get(id)
+    if (c) pintaMini(c)
+    pintaVisor()
+    if (st.tab === 'fotos' && fo.onde === 'celular') montaGaleria()
+  },
+  transferEnd({ saved, failed, msg }) {
+    if (!fo.indo) return
+    const faltam = [...fo.indo.faltam]
+    fo.indo = null
+    fo.fim = { saved, failed, msg, faltam: st.link === 'on' ? faltam : [] }
+    if (!failed) Native.tap(true)
+    pintaVisor()
+    pintaFotos()
   },
   applied(e) {
     const f = st.pedidos.get(e.id)
@@ -377,6 +714,8 @@ window.TWB = {
   /** Botão Voltar do Android; devolve false quando não há o que fechar. */
   back() {
     if (!$('#folha').hidden) fechaFolha()
+    else if (!$('#visor').hidden) fechaVisor()
+    else if (st.tab === 'fotos' && fo.escolhidos.size) escolhe([...fo.escolhidos], false)
     else if (st.tab !== 'medir') vai('medir')
     else if (st.calibrando === 'mirar') $('#guia button').click()
     else if (st.res) $('#de-novo').click()
@@ -391,8 +730,8 @@ $('nav').onclick = (e) => {
   if (b) vai(b.dataset.ir)
 }
 $('#status').onclick = () => {
-  const senha = ler('senha', '')
-  if (st.link === 'off' && senha && st.tab !== 'camera') Native.connect(senha)
+  const senha = ler(chaveSenha(), '')
+  if (st.link === 'off' && senha && st.tab !== 'camera') conecta(senha)
   else vai('camera')
 }
 $('#disparo').onclick = medir
@@ -405,8 +744,8 @@ $('#resultado').onclick = (e) => {
   if (b) ajusta(+(b.dataset.k || 0), +(b.dataset.gm || 0))
 }
 $('#envio').onclick = () => {
-  if (st.res.envio === 'fora') vai('camera')
-  else if (st.res.envio === 'erro') enviarResultado()
+  if (st.res.envio === 'fora' && st.link !== 'on') vai('camera')
+  else if (st.res.envio === 'erro' || st.res.envio === 'fora') enviarResultado()
 }
 $('#de-novo').onclick = () => {
   clearTimeout(atraso)
@@ -445,13 +784,74 @@ $('#folha-nao').onclick = () => {
 $('#folha').onclick = (e) => {
   if (e.target.id === 'folha') fechaFolha()
 }
-$('#senha').value = ler('senha', '')
 $('#conectar').onclick = () => {
   if (st.link !== 'off') return Native.disconnect()
   const senha = $('#senha').value.trim()
-  guardar('senha', senha)
+  guardar(chaveSenha(), senha)
   $('#senha').blur()
-  Native.connect(senha)
+  conecta(senha)
+}
+$('#modo').onclick = (e) => {
+  const b = e.target.closest('[data-modo]')
+  if (b) trocaModo(b.dataset.modo)
+}
+$('#onde').onclick = (e) => {
+  const b = e.target.closest('[data-onde]')
+  if (!b) return
+  fo.onde = b.dataset.onde
+  if (fo.onde === 'celular') leCelular()
+  montaGaleria()
+}
+$('#filtro').onclick = (e) => {
+  const b = e.target.closest('[data-tipo]')
+  if (!b) return
+  fo.tipo = b.dataset.tipo
+  montaGaleria()
+}
+$('#fotos').onscroll = () => document.body.classList.toggle('rolou', $('#fotos').scrollTop > 30)
+$('#reler').onclick = () => Native.showCard(true)
+$('#fotos-aviso button').onclick = () => {
+  if (st.link === 'on' && fo.estado === 'error') return Native.showCard(true)
+  if (st.link === 'on') Native.disconnect()
+  trocaModo('smart')
+  const senha = ler('senhaFotos', '')
+  if (st.link === 'off' && senha) return conecta(senha)
+  vai('camera')
+  $('#cam-msg').textContent = st.dica = 'Prepare a câmera como está logo abaixo, digite a senha e conecte.'
+}
+$('#galeria').onclick = (e) => {
+  const dia = e.target.closest('[data-escolhe-dia]')
+  if (dia) {
+    const ids = [...dia.closest('section').querySelectorAll('.mini')].map((c) => c.item.id)
+    return escolhe(ids, !ids.every((id) => fo.escolhidos.has(id)))
+  }
+  const i = e.target.closest('.mini')?.item
+  if (!i) return
+  if (i.local) abreNoCelular(i.id)
+  else if (e.target.closest('.marca') || fo.escolhidos.size) escolhe([i.id], !fo.escolhidos.has(i.id))
+  else abreVisor(i)
+}
+$('#barra-nao').onclick = () => {
+  if (fo.indo) {
+    fo.indo.cancelando = true
+    Native.cancelTransfer()
+  } else if (fo.escolhidos.size) escolhe([...fo.escolhidos], false)
+  fo.fim = null
+  pintaBarra()
+}
+$('#barra-sim').onclick = () => {
+  if (fo.escolhidos.size) return baixa([...fo.escolhidos])
+  if (fo.fim.failed) return baixa(fo.fim.faltam)
+  fo.fim = null
+  $('[data-onde=celular]').click()
+}
+$('#visor-fechar').onclick = fechaVisor
+$('#visor-baixar').onclick = () => {
+  const i = fo.aberto
+  const local = fo.baixados.get(chave(i))
+  if (local) return abreNoCelular(local)
+  fechaVisor()
+  baixa([i.id])
 }
 $('#calibrar').onclick = () => {
   $('#cam-msg').textContent = ''
@@ -479,6 +879,7 @@ $('#copiar').onclick = () => {
 }
 
 Native.ready()
+trocaModo(st.modo)
 pintaLink()
 vai('medir')
-Native.connectIfNear()
+Native.connectIfNear(st.modo === 'smart')

@@ -2,6 +2,7 @@ import io.github.twb.core.Calibrator;
 import io.github.twb.core.CameraException;
 import io.github.twb.core.PtpIp;
 import io.github.twb.core.SonyCamera;
+import io.github.twb.core.SonyCard;
 import io.github.twb.core.WhiteMath;
 import java.net.Socket;
 
@@ -26,6 +27,122 @@ public class TwbTests {
         c.confirmMs = 700;
         c.connect();
         return c;
+    }
+
+    static SonyCard openCard(FakeCamera f) throws Exception {
+        Thread.sleep(60); // a câmera simulada só aceita uma conexão por vez
+        PtpIp p = new PtpIp(() -> new Socket("127.0.0.1", f.port()), new byte[16], "TWB");
+        p.timeoutMs = 2000;
+        SonyCard c = new SonyCard(p, l -> {});
+        c.pollMs = 30;
+        c.open();
+        return c;
+    }
+
+    static SonyCard.Item item(SonyCard c, String name) throws Exception {
+        for (int h : c.handles()) {
+            SonyCard.Item i = c.info(h);
+            if (i != null && i.name.equals(name)) return i;
+        }
+        return null;
+    }
+
+    static byte[] get(SonyCard c, SonyCard.Item i) throws Exception {
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        c.download(i, o, null);
+        return o.toByteArray();
+    }
+
+    static void card() throws Exception {
+        System.out.println("Cartão");
+        FakeCamera f = new FakeCamera(0);
+        ok(fails(() -> openCard(f)).contains("não liberou o cartão"), "em PC Remoto, avisa que não há cartão");
+        Thread.sleep(60);
+        open(f).close();
+        ok(true, "e o balanço continua disponível");
+
+        f.fillCard();
+        for (boolean plain : new boolean[] {true, false}) {
+            f.plainCard = plain;
+            SonyCard c = openCard(f);
+            StringBuilder names = new StringBuilder();
+            for (int h : c.handles()) {
+                SonyCard.Item i = c.info(h);
+                if (i != null) names.append(i.name).append(' ');
+            }
+            ok(names.toString().startsWith("C0002.MP4 C0001.MP4 DSC00014.ARW DSC00014.JPG DSC00013.JPG") && names.toString().split(" ").length == 17,
+                    "lista fotos, RAW e vídeos, sem pastas, XML, proxy e miniaturas soltas" + (plain ? "" : " (pedindo o cartão)"));
+            c.close();
+        }
+        SonyCard c = openCard(f);
+        SonyCard.Item photo = item(c, "DSC00013.JPG");
+        ok(photo.size == f.card.get(0x2000d).data.length && photo.date.equals("20261229T153013") && photo.kind.equals("foto"), "tamanho, data e tipo da foto");
+        ok(java.util.Arrays.equals(c.thumb(photo), f.card.get(0x2000d).sonyThumb), "miniatura da foto já na posição certa");
+        ok(java.util.Arrays.equals(c.preview(photo), f.card.get(0x2000d).preview), "prévia grande sem baixar a foto");
+        ok(java.util.Arrays.equals(c.thumb(item(c, "C0002.MP4")), f.card.get(0x30002).thumb), "miniatura do vídeo pela câmera");
+        ok(java.util.Arrays.equals(c.thumb(item(c, "C0001.MP4")), f.card.get(0x30004).data), "miniatura do vídeo pelo arquivo ao lado");
+        ok(java.util.Arrays.equals(c.thumb(item(c, "DSC00014.ARW")), f.card.get(0x20020).thumb), "miniatura do RAW");
+        ok(java.util.Arrays.equals(get(c, photo), f.card.get(0x2000d).data), "foto original idêntica");
+
+        byte[] movie = new byte[40 << 20]; // maior que o limite de um pacote comum
+        new java.util.Random(3).nextBytes(movie);
+        f.add(0x30009, 0xB982, "C0009.MP4", "20261230T100000", movie).huge = true;
+        SonyCard.Item big = item(c, "C0009.MP4");
+        ok(big.size == movie.length, "tamanho de vídeo que não cabe no campo normal");
+        long[] seen = new long[2];
+        java.security.MessageDigest got = java.security.MessageDigest.getInstance("SHA-256");
+        c.download(big, new java.io.OutputStream() {
+            @Override
+            public void write(int b) {
+                got.update((byte) b);
+            }
+
+            @Override
+            public void write(byte[] b, int o, int n) {
+                got.update(b, o, n);
+            }
+        }, n -> {
+            seen[0]++;
+            seen[1] = n;
+        });
+        ok(java.util.Arrays.equals(got.digest(), java.security.MessageDigest.getInstance("SHA-256").digest(movie)), "vídeo de 40 MB idêntico");
+        ok(seen[1] == movie.length && seen[0] > 100, "informa o andamento");
+        c.ping();
+        ok(!c.isClosed(), "a conexão continua boa depois do vídeo");
+
+        ok(fails(() -> {
+            c.download(photo, new java.io.OutputStream() {
+                @Override
+                public void write(int b) throws java.io.IOException {
+                    throw new java.io.IOException("ENOSPC");
+                }
+            }, null);
+            return 0;
+        }).contains("não conseguiu gravar"), "celular sem espaço: explica");
+        f.slowMs = 20;
+        SonyCard d = openCard(f);
+        SonyCard.Item slow = item(d, "C0009.MP4");
+        new Thread(() -> {
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException e) {
+                // segue
+            }
+            d.abort();
+        }).start();
+        long t = System.nanoTime();
+        ok(fails(() -> get(d, slow)).contains("caiu") && System.nanoTime() - t < 2_000_000_000L, "cancela no meio do vídeo");
+        f.slowMs = 0;
+        SonyCard e = openCard(f);
+        ok(item(e, "C0002.MP4") != null, "volta a conectar depois de cancelar");
+        e.close();
+
+        Thread.sleep(60);
+        SonyCamera s = new SonyCamera(new PtpIp(() -> new Socket("127.0.0.1", f.port()), new byte[16], "TWB"), l -> {});
+        s.connect(true);
+        s.apply(5200, 1);
+        ok(f.kelvin == 5200 && f.gm == 0xC4 && s.hasModes(), "na mesma conexão com smartphone, o balanço também entra");
+        s.close();
     }
 
     static Calibrator calibrator(SonyCamera c) {
@@ -123,6 +240,7 @@ public class TwbTests {
         g.requirePairing = true;
         ok(fails(() -> open(g)).contains("Pareamento"), "explica quando falta parear");
 
+        card();
         System.out.println("Cor");
         WhiteMath.Light l = WhiteMath.fromXy(0.4476, 0.4074);
         near(l.kelvin, 2856, 15, "luz A");
