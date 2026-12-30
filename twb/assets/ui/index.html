@@ -22,6 +22,7 @@
   <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-menos" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-editar" viewBox="0 0 24 24"><path d="M5 19h3.5L19 8.5 15.5 5 5 15.5Z"/></symbol>
+  <symbol id="i-estrela" viewBox="0 0 24 24"><path d="m12 4 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8Z" style="fill:var(--cheio,none)"/></symbol>
   <symbol id="i-aviso" viewBox="0 0 24 24"><path d="M12 7v6.5M12 17v.2"/><circle cx="12" cy="12" r="9"/></symbol>
 </svg>
 
@@ -38,7 +39,9 @@
     <p></p>
     <button type="button">Cancelar</button>
   </div>
+  <div id="toque" role="status" hidden><span></span><button type="button">Desfazer</button></div>
   <section id="ao-vivo">
+    <div class="climas" role="group" aria-label="Clima"></div>
     <div class="vidro leitura">
       <canvas aria-hidden="true"></canvas>
       <div class="valor"><b id="vivo-k">– – –</b><span>K</span></div>
@@ -48,10 +51,14 @@
         <div class="na-camera"><dt>Na câmera</dt><dd id="vivo-camera">–</dd></div>
       </dl>
     </div>
-    <button id="disparo" type="button" aria-label="Medir a luz"><i></i></button>
+    <div class="disparos">
+      <button type="button" class="take"><i><svg><use href="#i-estrela"/></svg></i><span>Take bom</span></button>
+      <button id="disparo" type="button" aria-label="Medir a luz"><i></i></button>
+    </div>
   </section>
 
   <section id="resultado" hidden>
+    <div class="climas" role="group" aria-label="Clima"></div>
     <div class="vidro cartao">
       <canvas aria-hidden="true"></canvas>
       <button id="envio" type="button"><i><svg><use/></svg></i><span></span></button>
@@ -75,6 +82,7 @@
     <div class="acoes">
       <button id="de-novo" type="button" class="botao">Medir de novo</button>
       <button id="salvar" type="button" class="botao cheio">Salvar</button>
+      <button type="button" class="take" aria-label="Take bom"><i><svg><use href="#i-estrela"/></svg></i></button>
     </div>
   </section>
 </main>
@@ -82,6 +90,10 @@
 <main id="salvos" class="pagina">
   <h1>Salvos <em>para reaplicar com um toque</em></h1>
   <ul id="lista"></ul>
+  <section id="bloco-climas" hidden>
+    <h2>Climas <em>a mesma sensação em qualquer luz</em></h2>
+    <ul id="lista-climas"></ul>
+  </section>
   <p id="vazio">Nenhum balanço salvo ainda. Meça uma cena, toque em Salvar e dê um nome, como “Quadra, noite”.</p>
 </main>
 
@@ -98,6 +110,7 @@
       <button type="button" data-tipo="">Tudo</button>
       <button type="button" data-tipo="foto">Fotos</button>
       <button type="button" data-tipo="video">Vídeos</button>
+      <button type="button" data-tipo="bom" aria-label="Takes bons"><svg><use href="#i-estrela"/></svg>Bons</button>
     </div>
     <button type="button" id="reler" aria-label="Ler o cartão de novo"><svg><use href="#i-de-novo"/></svg></button>
   </div>
@@ -162,15 +175,24 @@
 </nav>
 
 <div id="visor" role="dialog" aria-label="Arquivo da câmera" hidden>
-  <button id="visor-fechar" type="button" aria-label="Fechar"><svg><use href="#i-fechar"/></svg></button>
+  <header>
+    <button id="visor-bom" type="button"><svg><use href="#i-estrela"/></svg>Take bom</button>
+    <button id="visor-fechar" type="button" aria-label="Fechar"><svg><use href="#i-fechar"/></svg></button>
+  </header>
   <figure><img alt=""><svg><use href="#i-video"/></svg></figure>
   <p><b></b><span></span></p>
+  <button id="visor-luz" type="button" class="botao"></button>
   <button id="visor-baixar" type="button" class="botao cheio"></button>
 </div>
 
 <div id="folha" hidden>
   <form class="vidro">
     <h2></h2>
+    <div class="troca" id="folha-tipo">
+      <i class="pilula"></i>
+      <button type="button" data-folha="fixo">Este balanço</button>
+      <button type="button" data-folha="clima">O clima</button>
+    </div>
     <p></p>
     <input id="nome" type="text" maxlength="40" placeholder="Ex.: Quadra, noite" aria-label="Nome do balanço">
     <div class="acoes">

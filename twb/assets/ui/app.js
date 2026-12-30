@@ -28,6 +28,15 @@ const st = {
   calibrando: '', // mirar: esperando medir a folha; indo: a câmera está procurando o branco
   res: null,
   medindo: false,
+  /** O clima escolhido (id) e os que a pessoa criou. */
+  clima: ler('clima', 'neutro'),
+  climas: ler('climas', []),
+  /** Que balanço a câmera tinha e desde quando: [{t, k, gm, salto}]. k 0 = automático ou outro modo. */
+  historico: ler('historico', []),
+  /** Instantes em que a pessoa tocou em "Take bom". */
+  marcas: ler('marcas', []),
+  /** Estrelas dadas ou tiradas à mão, por nome e data do arquivo. */
+  estrelas: ler('estrelas', {}),
   proximoId: 1,
   pedidos: new Map(),
 }
@@ -36,7 +45,12 @@ const st = {
 const limita = (v, a, b) => Math.min(b, Math.max(a, v))
 const arredK = (k) => limita(Math.round(k / 100) * 100, K_MIN, K_MAX)
 const arredGm = (g) => limita(Math.round(g * 2) / 2, -GM_MAX, GM_MAX) || 0
-const corrige = (k, gm) => ({ k: arredK(1e6 / (1e6 / k + st.correcao.mired)), gm: arredGm(gm + st.correcao.gm) })
+/** Do que o celular mediu ao balanço que deixa o branco neutro na câmera, com o clima por cima. */
+const neutro = (k, gm) => ({ mired: 1e6 / k + st.correcao.mired, gm: gm + st.correcao.gm })
+function corrige(k, gm, c = climaAtual()) {
+  const n = neutro(k, gm)
+  return { k: arredK(1e6 / Math.max(50, n.mired + c.mired)), gm: arredGm(n.gm + c.gm) }
+}
 const fmtK = (k) => String(Math.round(k)).replace(/\B(?=(\d{3})+$)/g, '.')
 const fmtGm = (g) => (g ? (g > 0 ? 'G' : 'M') + String(Math.abs(g)).replace('.', ',') : '0')
 
@@ -47,6 +61,70 @@ function corDaLuz(k) {
   const g = t <= 66 ? 99.47 * Math.log(t) - 161.12 : 288.12 * (t - 60) ** -0.0755
   const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.52 * Math.log(t - 10) - 305.04
   return `rgb(${[r, g, b].map((v) => Math.round(limita(v, 0, 255))).join(' ')})`
+}
+
+// ---- climas ----
+/**
+ * Um clima é uma diferença em relação ao neutro, em mired (onde a mesma diferença parece igual em
+ * qualquer luz) e em casas de G-M. Kelvin maior na câmera (mired menor) deixa a imagem mais quente.
+ */
+const CLIMAS = [
+  { id: 'neutro', nome: 'Neutro', mired: 0, gm: 0 },
+  { id: 'quentinho', nome: 'Quentinho', mired: -22, gm: 0 },
+  { id: 'dourado', nome: 'Fim de tarde', mired: -48, gm: 0 },
+  { id: 'frio', nome: 'Friozinho', mired: 22, gm: 0 },
+  { id: 'noite', nome: 'Noite fria', mired: 52, gm: 0 },
+]
+const todosClimas = () => [...CLIMAS, ...st.climas]
+function climaAtual() {
+  return todosClimas().find((c) => c.id === st.clima) || CLIMAS[0]
+}
+/** A cor que o clima dá a um branco, para a bolinha. */
+function corDoClima(c) {
+  const quente = -c.mired * 0.0045
+  const verde = c.gm * 0.028
+  const v = [quente / 2 - verde / 3, (verde * 2) / 3, -quente / 2 - verde / 3].map((x) => Math.exp(x * 5)) // exagerada, para se ver
+  const m = Math.max(...v)
+  return `rgb(${v.map((x) => Math.round((255 * x) / m)).join(' ')})`
+}
+function descreve(c) {
+  const f = Math.abs(c.mired)
+  const quanto = f < 4 ? '' : f < 15 ? 'um pouco mais ' : f < 40 ? 'mais ' : 'bem mais '
+  const gm = arredGm(c.gm)
+  return [quanto && quanto + (c.mired < 0 ? 'quente' : 'frio'), gm && `puxado para o ${gm > 0 ? 'verde' : 'magenta'} (${fmtGm(gm)})`].filter(Boolean).join(', ') || 'igual ao neutro'
+}
+function pintaClimas() {
+  for (const d of document.querySelectorAll('.climas')) {
+    d.replaceChildren(
+      ...todosClimas().map((c) => {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.dataset.clima = c.id
+        b.setAttribute('aria-pressed', c.id === climaAtual().id)
+        const i = document.createElement('i')
+        i.style.background = corDoClima(c)
+        b.append(i, c.nome)
+        return b
+      }),
+    )
+  }
+  // na calibração e no balanço repetido de um vídeo, o clima não entra
+  $('#ao-vivo .climas').hidden = !!st.calibrando
+  $('#resultado .climas').hidden = !!st.res?.fixo
+}
+function escolheClima(id) {
+  st.clima = id
+  guardar('clima', id)
+  pintaClimas()
+  if (st.vivo) eventos.live(st.vivo)
+  const r = st.res
+  if (!r || r.fixo) return
+  Object.assign(r, corrige(r.brutoK, r.brutoGm), { lembrado: false, folha: false })
+  if (st.link === 'on') r.envio = 'indo'
+  Native.tap(false)
+  pintaResultado()
+  clearTimeout(atraso)
+  atraso = setTimeout(enviarResultado, 350)
 }
 
 // ---- envio para a câmera ----
@@ -104,12 +182,16 @@ function pintaResultado() {
   else if (r.envio === 'ok' && r.alerta) nota = `O Kelvin entrou, o G-M não. ${r.alerta}`
   else if (r.envio === 'fora') nota = `Ou digite na câmera: ${fmtK(r.k)} K${r.gm ? ` e ${fmtGm(r.gm)}` : ''}.`
   else if (!r.estavel) nota = 'A luz não estabilizou. Se parecer errado, meça de novo.'
+  else if (r.fixo) nota = `O mesmo balanço de ${r.fixo}.`
   else if (r.folha) nota = 'Calibrado: a folha ficou neutra na imagem da câmera. Vale para as próximas medições.'
-  else if (r.envio === 'ok' && !st.calibrado) nota = 'Puxou para o verde ou o magenta? Calibre com a folha branca, na aba Câmera.'
+  else if (climaAtual().id !== 'neutro') {
+    const n = corrige(r.brutoK, r.brutoGm, CLIMAS[0])
+    nota = `Clima “${climaAtual().nome}” sobre o neutro desta luz, que é ${fmtK(n.k)} K${n.gm ? ` e ${fmtGm(n.gm)}` : ''}.`
+  } else if (r.envio === 'ok' && !st.calibrado) nota = 'Puxou para o verde ou o magenta? Calibre com a folha branca, na aba Câmera.'
   else nota = 'Ficou diferente na câmera? Ajuste no − e no +.'
   $('#res-nota').textContent = nota
-  const auto = corrige(r.brutoK, r.brutoGm)
-  $('#lembrar').hidden = r.lembrado || (r.k === auto.k && r.gm === auto.gm)
+  const auto = r.fixo ? r : corrige(r.brutoK, r.brutoGm)
+  $('#lembrar').hidden = !!r.fixo || r.lembrado || (r.k === auto.k && r.gm === auto.gm)
 }
 
 function medir() {
@@ -133,8 +215,134 @@ function ajusta(dk, dgm) {
   atraso = setTimeout(enviarResultado, 350) // vários toques seguidos viram um envio só
 }
 
+// ---- take bom ----
+let someToque = 0
+function avisa(texto, desfaz) {
+  $('#toque span').textContent = texto
+  $('#toque button').hidden = !desfaz
+  $('#toque button').onclick = () => {
+    $('#toque').hidden = true
+    desfaz()
+  }
+  $('#toque').hidden = false
+  clearTimeout(someToque)
+  someToque = setTimeout(() => ($('#toque').hidden = true), 5000)
+}
+/** Só guarda a hora: o vídeo é achado depois, quando a lista do cartão chegar. */
+function marcaTake(b) {
+  const agora = Date.now()
+  st.marcas = [...st.marcas, agora].slice(-300)
+  guardar('marcas', st.marcas)
+  contaBons()
+  b.classList.remove('foi')
+  void b.offsetWidth // recomeça a animação
+  b.classList.add('foi')
+  Native.tap(true)
+  avisa(`Take bom marcado às ${new Date(agora).toTimeString().slice(0, 5)}`, () => {
+    st.marcas = st.marcas.filter((t) => t !== agora)
+    guardar('marcas', st.marcas)
+    b.classList.remove('foi')
+    contaBons()
+  })
+}
+
+/** O relógio da câmera, como vem na data do arquivo (AAAAMMDDTHHMMSS), em milissegundos. */
+function quando(d) {
+  const m = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)?/.exec(d)
+  return m ? new Date(m[1], m[2] - 1, m[3], m[4], m[5], m[6] || 0).getTime() : NaN
+}
+const FOLGA = 5000
+const JANELA = 2 * 3600e3
+/** Liga cada marca ao último vídeo gravado antes dela. Devolve se algo mudou. */
+function contaBons() {
+  const videos = [...fo.itens.values()].filter((i) => i.kind === 'video').map((i) => [quando(i.date), i]).filter((v) => v[0]).sort((a, b) => a[0] - b[0])
+  const bons = new Set()
+  fo.semPar = 0
+  for (const t of st.marcas) {
+    let a = 0
+    let z = videos.length
+    while (a < z) {
+      const m = (a + z) >> 1
+      if (videos[m][0] <= t + FOLGA) a = m + 1
+      else z = m
+    }
+    const v = videos[a - 1]
+    if (v && t - v[0] < JANELA) bons.add(v[1].id)
+    else if (videos.length && t > videos[0][0]) fo.semPar++
+  }
+  for (const i of fo.itens.values()) {
+    const e = st.estrelas[i.name + i.date]
+    if (e === true) bons.add(i.id)
+    else if (e === false) bons.delete(i.id)
+  }
+  const mudou = [...new Set([...bons, ...fo.bons])].filter((id) => bons.has(id) !== fo.bons.has(id))
+  fo.bons = bons
+  for (const id of mudou) {
+    const c = fo.celulas.get(id)
+    if (c) pintaMini(c)
+  }
+  return mudou.length > 0
+}
+function mudaEstrela(i) {
+  st.estrelas[i.name + i.date] = !fo.bons.has(i.id)
+  guardar('estrelas', st.estrelas)
+  contaBons()
+  Native.tap(true)
+  pintaVisor()
+  if (fo.tipo === 'bom') montaGaleria()
+}
+
+// ---- repetir a luz ----
+function registra({ kelvinMode, k, gm }) {
+  const v = kelvinMode ? { k, gm: gm ?? 0 } : { k: 0, gm: 0 }
+  const u = st.historico.at(-1)
+  const salto = st.recem // mudou enquanto o app estava longe: não se sabe quando
+  st.recem = false
+  if (u && u.k === v.k && u.gm === v.gm) return
+  st.historico = [...st.historico, { t: Date.now(), ...v, salto }].slice(-600)
+  guardar('historico', st.historico)
+}
+/** O balanço que a câmera tinha quando o arquivo foi gravado, ou null se o app não sabe. */
+function luzDe(i) {
+  const t = quando(i.date)
+  const n = st.historico.findLastIndex((h) => h.t <= t)
+  if (n < 0) return null
+  return { ...st.historico[n], certo: !st.historico[n + 1]?.salto }
+}
+function repeteLuz(i) {
+  const l = luzDe(i)
+  fechaVisor()
+  clearTimeout(atraso)
+  st.res = { k: arredK(l.k), gm: arredGm(l.gm), brutoK: l.k, brutoGm: l.gm, fixo: i.name, estavel: true, envio: 'fora' }
+  vai('medir')
+  enviarResultado()
+}
+
 // ---- salvos ----
+function pintaListaClimas() {
+  $('#bloco-climas').hidden = !st.climas.length
+  $('#lista-climas').replaceChildren(
+    ...st.climas.map((c) => {
+      const li = document.createElement('li')
+      li.className = 'vidro'
+      li.innerHTML =
+        '<button type="button" class="usar"><i class="luz"></i><span><span class="nome"></span><span class="desc"></span></span></button>' +
+        '<button type="button" class="lapis"><svg><use href="#i-editar"/></svg></button>'
+      li.querySelector('.luz').style.background = corDoClima(c)
+      li.querySelector('.nome').textContent = c.nome
+      li.querySelector('.desc').textContent = descreve(c)
+      li.querySelector('.lapis').setAttribute('aria-label', `Editar ${c.nome}`)
+      li.querySelector('.lapis').onclick = () => abreFolha(c)
+      li.querySelector('.usar').onclick = () => {
+        vai('medir')
+        escolheClima(c.id)
+      }
+      return li
+    }),
+  )
+}
 function pintaSalvos() {
+  pintaListaClimas()
   const ul = $('#lista')
   ul.replaceChildren(
     ...st.salvos.map((s) => {
@@ -160,7 +368,7 @@ function pintaSalvos() {
       return li
     }),
   )
-  $('#vazio').hidden = st.salvos.length > 0
+  $('#vazio').hidden = st.salvos.length + st.climas.length > 0
 }
 
 function usaSalvo(s) {
@@ -181,11 +389,31 @@ function usaSalvo(s) {
 }
 
 let editando = null
+const folha = { tipo: 'fixo', clima: null }
+/** Quanto o resultado na tela se afasta do neutro desta luz. */
+function diferenca(r) {
+  const n = neutro(r.brutoK, r.brutoGm)
+  const base = corrige(r.brutoK, r.brutoGm, CLIMAS[0])
+  if (r.k === base.k && r.gm === base.gm) return { mired: 0, gm: 0 }
+  return { mired: 1e6 / r.k - n.mired, gm: r.gm - n.gm }
+}
+function escolheFolha(tipo) {
+  folha.tipo = tipo
+  const v = editando || st.res
+  $('#folha h2').textContent = `${editando ? 'Editar' : 'Salvar'} ${tipo === 'clima' ? 'clima' : 'balanço'}`
+  $('#folha p').textContent = tipo === 'clima' ? `Vale em qualquer luz: ${descreve(folha.clima)}.` : `${fmtK(v.k)} K · G-M ${fmtGm(v.gm)}`
+  $('#nome').placeholder = tipo === 'clima' ? 'Ex.: Café da manhã' : 'Ex.: Quadra, noite'
+  for (const b of document.querySelectorAll('[data-folha]')) b.setAttribute('aria-pressed', b.dataset.folha === tipo)
+  pilula('#folha-tipo', tipo === 'clima' ? 1 : 0)
+}
 function abreFolha(salvo) {
   editando = salvo
-  const v = salvo || st.res
-  $('#folha h2').textContent = salvo ? 'Editar balanço' : 'Salvar balanço'
-  $('#folha p').textContent = `${fmtK(v.k)} K · G-M ${fmtGm(v.gm)}`
+  const r = st.res
+  const clima = salvo ? 'mired' in salvo && salvo : r.fixo ? null : diferenca(r)
+  // Guardar o clima só faz sentido se o resultado estiver diferente do neutro.
+  $('#folha-tipo').hidden = !!salvo || !clima || descreve(clima) === descreve(CLIMAS[0])
+  folha.clima = clima
+  escolheFolha(salvo ? (clima ? 'clima' : 'fixo') : 'fixo')
   $('#nome').value = salvo ? salvo.nome : ''
   $('#folha-nao').textContent = salvo ? 'Excluir' : 'Cancelar'
   $('#folha').hidden = false
@@ -239,6 +467,7 @@ function pintaCal() {
 }
 
 function pintaGuia() {
+  pintaClimas()
   $('#guia').hidden = !st.calibrando || !!st.res
   $('#guia p').textContent =
     st.calibrando === 'indo'
@@ -251,6 +480,7 @@ function fimCal() {
   st.calibrando = ''
   $('#disparo').removeAttribute('aria-busy')
   pintaGuia()
+  pintaClimas()
 }
 
 function pintaCorrecao() {
@@ -278,10 +508,17 @@ const fo = {
   indo: null, // transferência em curso
   fim: null, // resultado da última
   aberto: null,
+  bons: new Set(), // takes bons, por id na câmera
+  semPar: 0, // marcas que não acharam vídeo
 }
+/** O que a câmera lê primeiro: os takes bons são quase sempre vídeos. */
+const queLer = () => (fo.tipo === 'bom' ? 'video' : fo.tipo)
 const lista = () => (fo.onde === 'camera' ? fo.itens : fo.locais)
 const chave = (i) => `${i.name.replace(/ \(\d+\)(?=\.\w+$)/, '')}/${i.size}`
-const noFiltro = (i) => !fo.tipo || (i.kind === 'video') === (fo.tipo === 'video')
+/** Nomes e tamanhos dos takes bons que já vieram para o celular. */
+const bonsBaixados = new Set(ler('bonsBaixados', []))
+const ehBom = (i) => (i.local ? bonsBaixados.has(chave(i)) : fo.bons.has(i.id))
+const noFiltro = (i) => (fo.tipo === 'bom' ? ehBom(i) : !fo.tipo || (i.kind === 'video') === (fo.tipo === 'video'))
 const fmtTam = (b) => (b < 1e5 ? `${Math.ceil(b / 1e3)} KB` : b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : `${b < 1e7 ? (b / 1e6).toFixed(1).replace('.', ',') : Math.round(b / 1e6)} MB`)
 const plural = (n, um, muitos) => `${fmtK(n)} ${n === 1 ? um : muitos}`
 const soma = (ids) => ids.reduce((t, id) => t + (fo.itens.get(id)?.size || 0), 0)
@@ -379,9 +616,11 @@ function pintaMini(c) {
   }
   const tem = !i.local && fo.baixados.has(chave(i))
   const sim = fo.escolhidos.has(i.id)
+  const bom = ehBom(i)
   c.classList.toggle('baixada', tem)
+  c.classList.toggle('boa', bom)
   c.classList.toggle('escolhida', sim)
-  c.querySelector('.ver').setAttribute('aria-label', `${i.name}, ${{ foto: 'foto', raw: 'foto RAW', video: 'vídeo' }[i.kind]}, ${fmtTam(i.size)}${tem ? ', já no celular' : ''}`)
+  c.querySelector('.ver').setAttribute('aria-label', `${i.name}, ${{ foto: 'foto', raw: 'foto RAW', video: 'vídeo' }[i.kind]}, ${fmtTam(i.size)}${bom ? ', take bom' : ''}${tem ? ', já no celular' : ''}`)
   c.querySelector('.marca')?.setAttribute('aria-pressed', sim)
 }
 
@@ -400,7 +639,7 @@ function preenche(c) {
   const i = c.item
   c.innerHTML =
     `<button type="button" class="ver"><svg><use href="#i-${i.kind === 'video' ? 'video' : 'fotos'}"/></svg><img alt="" decoding="async"></button>` +
-    `<small>${i.kind === 'video' ? '<svg><use href="#i-video"/></svg>Vídeo' : i.kind === 'raw' ? 'RAW' : ''}</small>` +
+    `<small>${i.kind === 'video' ? '<svg><use href="#i-video"/></svg>Vídeo' : i.kind === 'raw' ? 'RAW' : ''}</small><svg class="bom"><use href="#i-estrela"/></svg>` +
     (i.local ? '' : '<svg class="tem"><use href="#i-ok"/></svg><button type="button" class="marca"><i><svg><use href="#i-ok"/></svg></i></button>')
   if (!i.local) c.querySelector('.marca').setAttribute('aria-label', `Escolher ${i.name}`)
   pintaMini(c)
@@ -443,15 +682,16 @@ function pintaFotos() {
   for (const b of document.querySelectorAll('[data-onde]')) b.setAttribute('aria-pressed', b.dataset.onde === fo.onde)
   for (const b of document.querySelectorAll('[data-tipo]')) b.setAttribute('aria-pressed', b.dataset.tipo === fo.tipo)
   pilula('#onde', cam ? 0 : 1)
-  pilula('.chips', ['', 'foto', 'video'].indexOf(fo.tipo))
+  pilula('.chips', ['', 'foto', 'video', 'bom'].indexOf(fo.tipo))
   $('#reler').hidden = !cam || !ligada || fo.estado !== 'done' || !!fo.indo
   const n = fo.tipo ? [...lista().values()].filter(noFiltro).length : lista().size
-  const [um, muitos] = { '': ['arquivo', 'arquivos'], foto: ['foto', 'fotos'], video: ['vídeo', 'vídeos'] }[fo.tipo]
+  const [um, muitos] = { '': ['arquivo', 'arquivos'], foto: ['foto', 'fotos'], video: ['vídeo', 'vídeos'], bom: ['take bom', 'takes bons'] }[fo.tipo]
   let estado = cam ? (ligada ? plural(n, `${um} no cartão`, `${muitos} no cartão`) : 'direto do cartão da ZV-E10') : plural(n, `${um} na pasta TWB da galeria`, `${muitos} na pasta TWB da galeria`)
   let aviso = ''
   let botao = ''
   if (!cam) {
-    if (!lista().size) aviso = 'Nada transferido ainda. O que você baixar da câmera aparece aqui e na galeria do celular.'
+    if (lista().size && !n && fo.tipo === 'bom') aviso = 'Nenhum take bom no celular ainda.'
+    else if (!lista().size) aviso = 'Nada transferido ainda. O que você baixar da câmera aparece aqui e na galeria do celular.'
   } else if (st.link === 'wifi' || st.link === 'connecting') {
     estado = 'conectando'
   } else if (!ligada) {
@@ -460,12 +700,16 @@ function pintaFotos() {
   } else if (fo.estado === 'opening') {
     estado = 'abrindo o cartão'
   } else if (fo.estado === 'reading') {
-    estado = `lendo ${fo.tipo ? `${muitos} primeiro` : 'o cartão'}: ${fmtK(fo.lidos)} de ${fmtK(fo.total)}`
+    estado = `lendo ${fo.tipo ? `${fo.tipo === 'foto' ? 'fotos' : 'vídeos'} primeiro` : 'o cartão'}: ${fmtK(fo.lidos)} de ${fmtK(fo.total)}`
   } else if (fo.estado === 'error') {
     aviso = fo.msg
     botao = 'Tentar de novo'
   } else if (fo.estado === 'refused' || !n) {
-    if (fo.estado === 'done') aviso = fo.tipo ? `Nenhum${fo.tipo === 'foto' ? 'a foto' : ' vídeo'} no cartão.` : 'O cartão está sem fotos e vídeos.'
+    if (fo.estado === 'done' && fo.tipo === 'bom')
+      aviso = fo.semPar
+        ? `${plural(fo.semPar, 'marca não achou', 'marcas não acharam')} o vídeo. Confira se a data e a hora da câmera estão iguais às do celular.`
+        : 'Nenhum take bom ainda. Gravou e gostou? Toque em Take bom, na aba Medir. Dá também para abrir um arquivo e tocar na estrela.'
+    else if (fo.estado === 'done') aviso = fo.tipo ? `Nenhum${fo.tipo === 'foto' ? 'a foto' : ' vídeo'} no cartão.` : 'O cartão está sem fotos e vídeos.'
     else {
       estado = 'cartão fechado'
       aviso = 'Nesta conexão a ZV-E10 não mostra o cartão. Nela, desligue o PC Remoto e ligue a Conexão com smartphone, que serve também para o balanço.'
@@ -480,10 +724,15 @@ function pintaFotos() {
   pintaBarra()
 }
 
+/** No filtro dos takes bons, os que ainda não vieram baixam todos com um toque. */
+const bonsParaBaixar = () =>
+  fo.tipo === 'bom' && fo.onde === 'camera' && st.link === 'on' && fo.estado === 'done' ? [...fo.bons].filter((id) => !fo.baixados.has(chave(fo.itens.get(id)))) : []
+
 function pintaBarra() {
   const { indo, fim } = fo
   const n = fo.escolhidos.size
-  $('#barra').hidden = !indo && !fim && !n
+  const bons = bonsParaBaixar()
+  $('#barra').hidden = !indo && !fim && !n && !bons.length
   $('#barra').classList.toggle('indo', !!indo)
   $('#barra').classList.toggle('erro', !indo && !n && !!fim?.failed)
   if ($('#barra').hidden) return
@@ -494,11 +743,13 @@ function pintaBarra() {
     t = [i ? `${indo.index + 1} de ${indo.count} · ${i.name}` : 'Preparando', i ? `${fmtTam(indo.bytes)} de ${fmtTam(i.size)}${v}` : '', indo.cancelando ? 'Parando' : 'Cancelar', '']
     $('#barra > i > i').style.transform = `scaleX(${i ? Math.min(1, indo.bytes / i.size) : 0})`
   } else if (n) t = [plural(n, 'escolhido', 'escolhidos'), fmtTam(soma([...fo.escolhidos])), 'Limpar', 'Baixar']
+  else if (!fim) t = [plural(bons.length, 'take bom', 'takes bons'), fmtTam(soma(bons)), '', 'Baixar']
   else if (fim.failed) t = [fim.msg || 'Nem tudo veio', `${plural(fim.saved, 'salvo', 'salvos')}, ${plural(fim.failed, 'faltando', 'faltando')}`, 'Fechar', fim.faltam.length ? 'Repetir' : '']
   else t = [plural(fim.saved, 'arquivo salvo', 'arquivos salvos'), 'na galeria, pasta TWB', 'Fechar', 'Ver']
   $('#barra b').textContent = t[0]
   $('#barra span').textContent = t[1]
   $('#barra-nao').textContent = t[2]
+  $('#barra-nao').hidden = !t[2]
   $('#barra-sim').textContent = t[3]
   $('#barra-sim').hidden = !t[3]
 }
@@ -542,6 +793,11 @@ function pintaVisor() {
   const tem = fo.baixados.has(chave(fo.aberto))
   $('#visor-baixar').textContent = tem ? 'Abrir no celular' : fo.indo ? 'Baixando' : 'Baixar para o celular'
   $('#visor-baixar').disabled = !tem && !!fo.indo
+  $('#visor-bom').setAttribute('aria-pressed', fo.bons.has(fo.aberto.id))
+  const l = luzDe(fo.aberto)
+  $('#visor-luz').hidden = !l?.k
+  if (l?.k) $('#visor-luz').textContent = `Repetir esta luz: ${l.certo ? '' : 'talvez '}${fmtK(l.k)} K${l.gm ? `, ${fmtGm(l.gm)}` : ''}`
+  $('#visor-luz').disabled = !!fo.indo
 }
 function fechaVisor() {
   fo.aberto = null
@@ -593,6 +849,7 @@ const eventos = {
     if (document.activeElement === $('#senha')) $('#senha').scrollIntoView({ block: 'center' })
   },
   live(e) {
+    st.vivo = e
     $('#aviso-medir').hidden = true
     if (st.res) return
     const v = corrige(e.k, e.gm)
@@ -621,6 +878,8 @@ const eventos = {
     st.calibrado = true
     guardar('correcao', st.correcao)
     guardar('calibrado', true)
+    st.clima = 'neutro' // a folha tem de sair branca
+    guardar('clima', st.clima)
     st.res = { ...corrige(f.k, f.gm), brutoK: f.k, brutoGm: f.gm, estavel: true, folha: true, envio: 'fora' }
     enviarResultado()
   },
@@ -631,6 +890,7 @@ const eventos = {
     $('#aviso-medir').hidden = false
   },
   link({ state, msg, model }) {
+    if (state === 'on' && st.link !== 'on') st.recem = true
     st.link = state
     if (model) st.modelo = model
     if (state !== 'on') {
@@ -665,6 +925,7 @@ const eventos = {
   },
   camera(e) {
     st.camera = e
+    registra(e)
     // mexeram no balanço pela própria câmera: o salvo deixou de estar em uso
     const s = st.emUso?.s === 'ok' && st.salvos.find((x) => x.id === st.emUso.id)
     if (s && (!e.kelvinMode || e.k !== s.k)) {
@@ -688,10 +949,11 @@ const eventos = {
       fo.escolhidos.clear()
       if (fo.onde === 'camera') montaGaleria()
     }
-    for (const i of items) {
-      fo.itens.set(i.id, i)
-      if (fo.onde === 'camera' && st.tab === 'fotos') encaixa(i)
-    }
+    for (const i of items) fo.itens.set(i.id, i)
+    const mudou = contaBons()
+    if (fo.onde !== 'camera' || st.tab !== 'fotos') return
+    if (fo.tipo === 'bom') return mudou && montaGaleria() // um vídeo novo pode tomar a marca de outro
+    for (const i of items) encaixa(i)
   },
   thumb({ id, ok }) {
     const i = fo.itens.get(id)
@@ -716,6 +978,10 @@ const eventos = {
   saved({ id, error }) {
     if (error) return
     fo.indo?.faltam.delete(id)
+    if (fo.bons.has(id)) {
+      bonsBaixados.add(chave(fo.itens.get(id)))
+      guardar('bonsBaixados', [...bonsBaixados])
+    }
     leCelular()
     const c = fo.celulas.get(id)
     if (c) pintaMini(c)
@@ -817,7 +1083,8 @@ $('#de-novo').onclick = () => {
 $('#salvar').onclick = () => abreFolha(null)
 $('#lembrar').onclick = () => {
   const r = st.res
-  st.correcao = { mired: 1e6 / r.k - 1e6 / r.brutoK, gm: r.gm - r.brutoGm }
+  const c = climaAtual()
+  st.correcao = { mired: 1e6 / r.k - c.mired - 1e6 / r.brutoK, gm: r.gm - c.gm - r.brutoGm }
   st.calibrado = false
   guardar('correcao', st.correcao)
   guardar('calibrado', false)
@@ -829,8 +1096,15 @@ $('#folha form').onsubmit = (e) => {
   e.preventDefault()
   const nome = $('#nome').value.trim() || 'Sem nome'
   if (editando) editando.nome = nome
-  else st.salvos.unshift({ id: Date.now(), nome, k: st.res.k, gm: st.res.gm })
+  else if (folha.tipo === 'clima') {
+    const c = { id: Date.now(), nome, mired: folha.clima.mired, gm: folha.clima.gm }
+    st.climas.push(c)
+    st.clima = c.id // o resultado na tela já é ele
+    guardar('clima', st.clima)
+  } else st.salvos.unshift({ id: Date.now(), nome, k: st.res.k, gm: st.res.gm })
   guardar('salvos', st.salvos)
+  guardar('climas', st.climas)
+  pintaClimas()
   fechaFolha()
   if (editando) pintaSalvos()
   else vai('salvos')
@@ -838,7 +1112,11 @@ $('#folha form').onsubmit = (e) => {
 $('#folha-nao').onclick = () => {
   if (editando) {
     st.salvos = st.salvos.filter((s) => s !== editando)
+    st.climas = st.climas.filter((c) => c !== editando)
     guardar('salvos', st.salvos)
+    guardar('climas', st.climas)
+    if (climaAtual().id !== st.clima) guardar('clima', (st.clima = 'neutro'))
+    pintaClimas()
     pintaSalvos()
   }
   fechaFolha()
@@ -865,7 +1143,7 @@ $('#filtro').onclick = (e) => {
   if (!b) return
   fo.tipo = b.dataset.tipo
   guardar('tipo', fo.tipo)
-  Native.want(fo.tipo) // esse tipo passa a ser lido primeiro
+  Native.want(queLer()) // esse tipo passa a ser lido primeiro
   montaGaleria()
 }
 $('#reler').onclick = () => Native.showCard(true)
@@ -899,6 +1177,7 @@ $('#barra-nao').onclick = () => {
 }
 $('#barra-sim').onclick = () => {
   if (fo.escolhidos.size) return baixa([...fo.escolhidos])
+  if (!fo.fim) return baixa(bonsParaBaixar())
   if (fo.fim.failed) return baixa(fo.fim.faltam)
   fo.fim = null
   $('[data-onde=celular]').click()
@@ -910,6 +1189,19 @@ $('#visor-baixar').onclick = () => {
   if (local) return abreNoCelular(local)
   fechaVisor()
   baixa([i.id])
+}
+$('#visor-bom').onclick = () => mudaEstrela(fo.aberto)
+$('#visor-luz').onclick = () => repeteLuz(fo.aberto)
+for (const b of document.querySelectorAll('.take')) b.onclick = () => marcaTake(b)
+for (const d of document.querySelectorAll('.climas')) {
+  d.onclick = (e) => {
+    const b = e.target.closest('[data-clima]')
+    if (b) escolheClima(todosClimas().find((c) => String(c.id) === b.dataset.clima).id)
+  }
+}
+$('#folha-tipo').onclick = (e) => {
+  const b = e.target.closest('[data-folha]')
+  if (b) escolheFolha(b.dataset.folha)
 }
 $('#calibrar').onclick = () => {
   $('#cam-msg').textContent = ''
@@ -943,7 +1235,8 @@ if (ler('senhaFotos', '')) {
   guardar('senhaFotos', '')
 }
 $('#senha').value = ler('senha', '')
-Native.want(fo.tipo)
+Native.want(queLer())
+pintaClimas()
 pintaLink()
 vai('medir')
 Native.connectIfNear(false)

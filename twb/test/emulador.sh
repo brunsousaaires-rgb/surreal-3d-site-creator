@@ -94,9 +94,14 @@ wait_for "DSC00001.JPG, foto" 30 # o mais antigo: a lista chegou inteira
 sleep 3
 shot 6-fotos
 tap "C0002.MP4, vídeo"
+tap "^Take bom$"
 tap "Baixar para o celular"
 wait_for "1 arquivo salvo" 30
 tap "^Fechar$"
+tap "^Takes bons$"
+wait_for "C0002.MP4, vídeo, .*take bom"
+if where "DSC00014.JPG, foto" > /dev/null; then echo "FALHOU: o filtro dos takes bons mostrou uma foto"; exit 1; fi
+tap "^Tudo$"
 tap "DSC00014.JPG, foto"
 sleep 3
 shot 7-foto-aberta
@@ -123,6 +128,15 @@ sleep 2
 tap "Medir a luz"
 wait_for "Aplicado na ZV-E10"
 shot 5-de-volta
+ANTES=$(grep -oE "RECEBIDO D20F=[0-9]+" "$OUT/camera.txt" | tail -1 | cut -d= -f2)
+tap "^Fim de tarde$"
+sleep 1
+wait_for "Aplicado na ZV-E10"
+DEPOIS=$(grep -oE "RECEBIDO D20F=[0-9]+" "$OUT/camera.txt" | tail -1 | cut -d= -f2)
+echo "  clima: de $ANTES K para $DEPOIS K"
+if [ "$DEPOIS" -le "$ANTES" ]; then echo "FALHOU: o clima quente não subiu o Kelvin"; exit 1; fi
+shot 5-clima
+tap "^Neutro$"
 
 # Fecha e abre de novo: o cartão já é conhecido, então só confere alguns arquivos em vez de ler os 23.
 adb shell am force-stop io.github.twb

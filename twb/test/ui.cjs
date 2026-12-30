@@ -134,6 +134,7 @@ function nativo() {
         if (document.documentElement.scrollWidth > innerWidth) m.push('largura')
         for (const e of document.querySelectorAll('button, .valor, dd')) {
           const q = e.getBoundingClientRect()
+          if (e.closest('.climas')) continue // essa fila rola para o lado
           if (q.width && (q.left < -1 || q.right > innerWidth + 1)) m.push(e.id || e.className || e.textContent)
           if (q.width && e.matches('button, .valor') && e.scrollWidth > e.clientWidth + 1) m.push('cortado: ' + (e.id || e.textContent))
         }
@@ -142,7 +143,7 @@ function nativo() {
         return m
       })
       assert.deepStrictEqual(ruim, [], `${w}x${h} ${n}: ${ruim}`)
-      if (out) await p.screenshot({ path: path.join(out, `${w}-${n}.png`) })
+      if (out) await p.screenshot({ path: path.join(out, `${w}x${h}-${n}.png`) })
     }
     const txt = (s) => p.textContent(s)
     const cam = (f) => p.evaluate(f)
@@ -201,6 +202,41 @@ function nativo() {
     assert.equal(await txt('#res-k'), '5.500')
     assert.equal(await txt('#res-gm'), 'M1')
     assert.ok(await p.isHidden('#lembrar'))
+
+    // climas: a diferença é somada ao neutro desta luz, e volta ao neutro sem sobra
+    await p.tap('#resultado [data-clima=dourado]')
+    await p.waitForFunction(() => window.cam.k === 7500 && window.cam.gm === -1)
+    assert.match(await txt('#res-nota'), /Fim de tarde.*5\.500 K e M1/)
+    assert.ok(await p.isHidden('#lembrar'))
+    await shot('7b-clima')
+    await p.tap('[data-gm="0.5"]')
+    await p.waitForFunction(() => window.cam.gm === -0.5)
+    await p.tap('#salvar')
+    await p.tap('[data-folha=clima]')
+    assert.match(await txt('#folha p'), /Vale em qualquer luz: bem mais quente, puxado para o verde/)
+    await shot('8b-salvar-clima')
+    await p.fill('#nome', 'Café da manhã')
+    await p.tap('#folha [type=submit]')
+    assert.equal(await txt('#lista-climas .nome'), 'Café da manhã')
+    await p.tap('[data-ir=medir]')
+    await p.tap('#de-novo')
+    // noutra luz, o mesmo clima dá outro Kelvin
+    await p.evaluate(() => ((window.cam.luzAntes = window.cam.luz), (window.cam.luz = { k: 3200, gm: 0.1 })))
+    await p.tap('#disparo')
+    await p.waitForSelector('#envio[data-s=ok]')
+    const quente = await cam(() => [window.cam.k, window.cam.gm])
+    assert.ok(quente[0] >= 3700 && quente[0] <= 4000 && quente[1] === 0, `clima em 3200 K: ${quente}`)
+    await p.tap('#de-novo')
+    await p.evaluate(() => (window.cam.luz = window.cam.luzAntes))
+    await p.tap('#ao-vivo [data-clima=neutro]')
+    await p.tap('#disparo')
+    await p.waitForSelector('#envio[data-s=ok]')
+    assert.deepStrictEqual(await cam(() => [window.cam.k, window.cam.gm]), [5500, -1])
+    await p.tap('[data-ir=salvos]')
+    await p.tap('#lista-climas .lapis')
+    await p.tap('#folha-nao') // excluir
+    assert.ok(await p.isHidden('#bloco-climas'))
+    await p.tap('[data-ir=medir]')
 
     // salvar, com nome que tentaria virar HTML
     await p.tap('#salvar')
@@ -351,6 +387,72 @@ function nativo() {
     await p.tap('[data-onde=camera]')
     await p.tap('[data-tipo=""]')
 
+    // take bom: a marca acha o último vídeo gravado antes dela; uma marca sem vídeo por perto avisa
+    await p.tap('[data-tipo=bom]')
+    assert.match(await txt('#fotos-aviso p'), /Nenhum take bom ainda/)
+    const marca = async (quando) => {
+      await p.evaluate((t) => {
+        window.agoraDeVerdade ??= Date.now
+        Date.now = () => new Date(t).getTime()
+      }, quando)
+      await p.tap('[data-ir=medir]')
+      await p.locator('.take:visible').tap()
+      await p.evaluate(() => (Date.now = window.agoraDeVerdade))
+    }
+    await marca('2026-12-29T19:00:00')
+    await p.tap('[data-ir=fotos]')
+    assert.match(await txt('#fotos-aviso p'), /1 marca não achou o vídeo.*data e a hora/)
+    await marca('2026-12-30T09:03:10')
+    assert.match(await txt('#toque'), /09:03/)
+    await shot('25b-take-bom')
+    await p.tap('#toque button') // desfazer
+    await p.tap('[data-ir=fotos]')
+    assert.equal(await p.locator('.mini').count(), 0)
+    await marca('2026-12-30T09:03:10')
+    await p.tap('[data-ir=fotos]')
+    assert.deepStrictEqual(await p.$$eval('.mini', (c) => c.map((x) => x.item.name)), ['C0002.MP4'])
+    assert.match(await txt('#barra'), /1 take bom5,1 GB/)
+    await shot('25c-bons')
+    await p.tap('#barra-sim')
+    await p.waitForFunction(() => window.cam.chamadas.at(-1) === 'transfer 4294967295')
+    await p.waitForFunction(() => /1 arquivo salvo/.test(document.querySelector('#barra').textContent))
+    await p.tap('#barra-sim') // Ver
+    assert.equal(await p.locator('.mini').count(), 1, 'no celular, o filtro também mostra só o take bom')
+    await p.tap('[data-onde=camera]')
+    assert.ok(await p.isHidden('#barra'), 'já baixado, não oferece de novo')
+    await p.locator('.mini .ver').tap()
+    await p.tap('#visor-bom') // tirar a estrela à mão vale mais que a marca
+    await p.tap('#visor-fechar')
+    assert.equal(await p.locator('.mini').count(), 0)
+    await p.evaluate(() => Native.save('estrelas', '{}'))
+
+    // repetir a luz: o balanço que a câmera tinha na hora do vídeo, com ressalva se mudou longe do app
+    await p.evaluate(() => {
+      const t = (s) => new Date(s).getTime()
+      st.historico = [
+        { t: t('2026-12-29T15:00:00'), k: 4500, gm: -1, salto: false },
+        { t: t('2026-12-29T16:00:00'), k: 0, gm: 0, salto: false },
+        { t: t('2026-12-30T08:00:00'), k: 3800, gm: 0, salto: false },
+        { t: t('2026-12-30T12:00:00'), k: 6000, gm: 0, salto: true },
+      ]
+    })
+    await p.tap('[data-tipo=video]')
+    await p.locator('.mini .ver').first().tap()
+    assert.equal(await txt('#visor-luz'), 'Repetir esta luz: talvez 3.800 K')
+    await p.tap('#visor-fechar')
+    await p.locator('.mini .ver').nth(1).tap()
+    assert.equal(await txt('#visor-luz'), 'Repetir esta luz: 4.500 K, M1')
+    await shot('25d-visor-video')
+    await p.tap('#visor-luz')
+    await p.waitForSelector('#envio[data-s=ok]')
+    assert.deepStrictEqual(await cam(() => [window.cam.k, window.cam.gm]), [4500, -1])
+    assert.match(await txt('#res-nota'), /mesmo balanço de C0001\.MP4/)
+    assert.ok(await p.isHidden('#resultado .climas'))
+    await shot('25e-repetida')
+    await p.tap('#de-novo')
+    await p.tap('[data-ir=fotos]')
+    await p.tap('[data-tipo=""]')
+
     // foto grande antes de baixar; depois de baixada, abre no celular
     await p.locator('.mini .ver').nth(1).tap()
     await p.waitForFunction(() => /previa/.test(document.querySelector('#visor img').src))
@@ -392,7 +494,7 @@ function nativo() {
     console.log(`  ok  ${w}x${h}`)
     await ctx.close()
   }
-  await Promise.all([[384, 832], [360, 640], [412, 915]].map(tamanho))
+  await Promise.all([[384, 832], [360, 640], [360, 780], [412, 915]].map(tamanho))
   await b.close()
   server.close()
 })().catch((e) => {

@@ -26,6 +26,12 @@ câmera simulada. Se algo falhar, mande o texto de *Câmera → Diagnóstico →
 - **Fotos e vídeos** (aba **Fotos**): na mesma conexão do balanço; passar de um para o outro leva alguns
   segundos. O PC Remoto também serve para o balanço, mas nele a câmera esconde o cartão. Os arquivos vão para `DCIM/TWB`. O TWB só lê o cartão, nunca apaga. Vídeo sem miniatura na
   câmera aparece com um ícone até ser baixado; aí o Android faz a miniatura.
+- **Climas**: uma diferença guardada em relação ao neutro (em mired e casas de G-M), não um número de Kelvin.
+  O app mede a luz do lugar e soma o clima, então a sensação se repete em qualquer luz.
+- **Take bom**: guarda a hora do toque; na aba Fotos, a marca vai para o último vídeo gravado antes dela (até
+  2 horas). Precisa do relógio da câmera certo. A estrela também pode ser posta ou tirada em cada arquivo.
+- **Repetir esta luz**: o app anota cada mudança de balanço enquanto está conectado e, num arquivo do cartão,
+  devolve à câmera o que ela tinha naquela hora. "Talvez" quer dizer que o balanço mudou longe do app.
 - **Correção à mão**: ajuste no − e no + e toque em *Usar esta correção nas próximas medições*.
 - Enquanto conectado, a câmera grava as fotos só no cartão; ao desconectar pelo app, o destino volta
   ao que era. Se a conexão cair antes, confira o *Destino de salvamento* no menu PC Remoto.
