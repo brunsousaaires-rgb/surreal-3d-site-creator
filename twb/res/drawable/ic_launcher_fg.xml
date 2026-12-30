@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Símbolo do TWB (o W da logo). Mesma geometria de logo/gerar.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="288" android:viewportHeight="288">
+    <group android:translateX="64" android:translateY="84">
+        <group>
+            <clip-path android:pathData="M-20 0H180V140H-20Z" />
+            <path android:pathData="M-0.47 -14.00L23.20 102.00A10 10 0 0 0 43 100V80A37 37 0 0 1 117 80V100A10 10 0 0 0 136.80 102.00L160.47 -14.00" android:strokeColor="#FFFFFF" android:strokeWidth="20" />
+        </group>
+        <group>
+            <clip-path android:pathData="M18.37 -6H141.63L125.31 74H34.69Z" />
+            <path android:pathData="M21.90 69.75A59 59 0 0 1 138.10 69.75M5.65 66.89A75.5 75.5 0 0 1 154.35 66.89" android:strokeColor="#FFFFFF" android:strokeWidth="10" />
+        </group>
+        <path android:fillColor="#FFFFFF" android:pathData="M68 103a12 12 0 1 0 24 0a12 12 0 1 0 -24 0Z" />
+    </group>
+</vector>

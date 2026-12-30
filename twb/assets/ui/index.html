@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>TWB</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-tab="medir">
+<svg width="0" height="0" aria-hidden="true">
+  <symbol id="i-medir" viewBox="0 0 24 24"><path d="M13.6 4.2a8 8 0 0 1 6.2 6.2M19.8 13.6a8 8 0 0 1-6.2 6.2M10.4 19.8a8 8 0 0 1-6.2-6.2M4.2 10.4a8 8 0 0 1 6.2-6.2"/><circle cx="12" cy="12" r="3.4" style="fill:var(--cheio,none)"/></symbol>
+  <symbol id="i-salvos" viewBox="0 0 24 24"><path d="M7.5 4h9A1.5 1.5 0 0 1 18 5.5V20l-6-4.2L6 20V5.5A1.5 1.5 0 0 1 7.5 4Z" style="fill:var(--cheio,none)"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.3-2h5.4L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z" style="fill:var(--cheio,none)"/><circle cx="12" cy="13" r="3.4" style="stroke:var(--dentro,currentColor)"/></symbol>
+  <symbol id="i-fotos" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2.5" style="fill:var(--cheio,none)"/><path d="m4.5 16.5 4.5-4.5 3.5 3.5 2.5-2.5 4.5 4" style="stroke:var(--dentro,currentColor)"/><circle cx="15" cy="9.3" r="1.2" style="stroke:var(--dentro,currentColor)"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z" fill="currentColor"/></symbol>
+  <symbol id="i-de-novo" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 4v4.5h-4.5"/></symbol>
+  <symbol id="i-fechar" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-soltar" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1M5 5l14 14"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3.5 9.5a12.5 12.5 0 0 1 17 0M6.6 13a8 8 0 0 1 10.8 0M9.6 16.4a3.6 3.6 0 0 1 4.8 0M12 19.6v.1"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-enviar" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-menos" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-editar" viewBox="0 0 24 24"><path d="M5 19h3.5L19 8.5 15.5 5 5 15.5Z"/></symbol>
+  <symbol id="i-estrela" viewBox="0 0 24 24"><path d="m12 4 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8Z" style="fill:var(--cheio,none)"/></symbol>
+  <symbol id="i-ferramentas" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="6" height="6" rx="1.8"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.8"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.8"/><path d="M16.5 13.5v6M13.5 16.5h6"/></symbol>
+  <symbol id="i-conferir" viewBox="0 0 24 24"><path d="m4.5 7 1.7 1.7L9.4 5.5M4.5 16l1.7 1.7 3.2-3.2M13 7.5h6.5M13 16.5h6.5"/></symbol>
+  <symbol id="i-pele" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M9.2 10v.4M14.8 10v.4M8.8 14.4a4.2 4.2 0 0 0 6.4 0"/></symbol>
+  <symbol id="i-mapa" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="15" rx="2.5"/><path d="M9.3 4.5v15M14.7 4.5v15M4 12h16"/></symbol>
+  <symbol id="i-vigia" viewBox="0 0 24 24"><path d="M3.5 12S6.7 6.5 12 6.5 20.5 12 20.5 12 17.3 17.5 12 17.5 3.5 12 3.5 12Z"/><circle cx="12" cy="12" r="2.4"/></symbol>
+  <symbol id="i-fantasma" viewBox="0 0 24 24"><rect x="4" y="4" width="11.5" height="11.5" rx="2.4"/><path d="M9 20h8.6a2.4 2.4 0 0 0 2.4-2.4V9" stroke-dasharray="2.4 3"/></symbol>
+  <symbol id="i-reels" viewBox="0 0 24 24"><path d="M12 4.2c3 3.4 5.5 6.2 5.5 9.3a5.5 5.5 0 0 1-11 0c0-3.1 2.5-5.9 5.5-9.3Z"/><path d="M9.6 14a2.5 2.5 0 0 0 2.4 2.4"/></symbol>
+  <symbol id="i-aviso" viewBox="0 0 24 24"><path d="M12 7v6.5M12 17v.2"/><circle cx="12" cy="12" r="9"/></symbol>
+</svg>
+
+<div id="fundo" aria-hidden="true"></div>
+
+<header id="topo">
+  <img src="logo.svg" alt="TWB">
+  <button id="status" type="button"><i></i><span></span></button>
+</header>
+
+<main id="medir">
+  <button id="aviso-medir" type="button" hidden></button>
+  <div id="guia" class="vidro" role="status" hidden>
+    <p></p>
+    <button type="button">Cancelar</button>
+  </div>
+  <div id="toque" role="status" hidden><span></span><button type="button">Desfazer</button></div>
+  <div id="mapa" hidden>
+    <div class="vidro"><p role="status"></p><button type="button">Fechar o mapa</button></div>
+    <div id="areas"></div>
+  </div>
+  <section id="ao-vivo">
+    <div class="climas" role="group" aria-label="Clima"></div>
+    <div class="vidro leitura">
+      <canvas aria-hidden="true"></canvas>
+      <div class="valor"><b id="vivo-k">– – –</b><span>K</span></div>
+      <dl>
+        <div><dt>A-B</dt><dd>0</dd></div>
+        <div><dt>G-M</dt><dd id="vivo-gm">0</dd></div>
+        <div class="na-camera"><dt>Na câmera</dt><dd id="vivo-camera">–</dd></div>
+      </dl>
+    </div>
+    <div class="disparos">
+      <button type="button" class="redondo take"><i><svg><use href="#i-estrela"/></svg></i><span>Take bom</span></button>
+      <button id="disparo" type="button" aria-label="Medir a luz"><i></i></button>
+      <button type="button" class="redondo" data-ferramentas><i><svg><use href="#i-ferramentas"/></svg></i><span>Ferramentas</span></button>
+    </div>
+  </section>
+
+  <section id="resultado" hidden>
+    <div class="climas" role="group" aria-label="Clima"></div>
+    <div class="vidro cartao">
+      <canvas aria-hidden="true"></canvas>
+      <button id="envio" type="button"><i><svg><use/></svg></i><span></span></button>
+      <div class="passo grande">
+        <button type="button" data-k="-100" aria-label="Menos 100 K"><svg><use href="#i-menos"/></svg></button>
+        <div class="valor"><b id="res-k"></b><span>K</span></div>
+        <button type="button" data-k="100" aria-label="Mais 100 K"><svg><use href="#i-mais"/></svg></button>
+      </div>
+      <div class="grade">
+        <em class="g">G</em><em class="m">M</em><em class="b">B</em><em class="a">A</em>
+        <div class="cores"><i id="bolinha"></i></div>
+      </div>
+      <div class="passo">
+        <button type="button" data-gm="-0.5" aria-label="Meia casa para o magenta"><svg><use href="#i-menos"/></svg></button>
+        <p><span>A-B</span> <b>0</b> <span>G-M</span> <b id="res-gm"></b></p>
+        <button type="button" data-gm="0.5" aria-label="Meia casa para o verde"><svg><use href="#i-mais"/></svg></button>
+      </div>
+      <p id="res-nota"></p>
+      <button id="lembrar" type="button" hidden>Usar esta correção nas próximas medições</button>
+    </div>
+    <div class="acoes">
+      <button id="de-novo" type="button" class="botao" aria-label="Medir de novo">De novo</button>
+      <button id="salvar" type="button" class="botao cheio">Salvar</button>
+      <button type="button" class="redondo" data-ferramentas aria-label="Ferramentas"><i><svg><use href="#i-ferramentas"/></svg></i></button>
+      <button type="button" class="redondo take" aria-label="Take bom"><i><svg><use href="#i-estrela"/></svg></i></button>
+    </div>
+  </section>
+</main>
+
+<main id="salvos" class="pagina">
+  <h1>Salvos <em>para reaplicar com um toque</em></h1>
+  <ul id="lista"></ul>
+  <section id="bloco-climas" hidden>
+    <h2>Climas <em>a mesma sensação em qualquer luz</em></h2>
+    <ul id="lista-climas"></ul>
+  </section>
+  <p id="vazio">Nenhum balanço salvo ainda. Meça uma cena, toque em Salvar e dê um nome, como “Quadra, noite”.</p>
+</main>
+
+<main id="fotos" class="pagina">
+  <h1>Fotos <em id="fotos-estado" role="status"></em></h1>
+  <div class="troca" id="onde">
+    <i class="pilula"></i>
+    <button type="button" data-onde="camera">Na câmera</button>
+    <button type="button" data-onde="celular">No celular</button>
+  </div>
+  <div id="filtro">
+    <div class="chips">
+      <i class="pilula"></i>
+      <button type="button" data-tipo="">Tudo</button>
+      <button type="button" data-tipo="foto">Fotos</button>
+      <button type="button" data-tipo="video">Vídeos</button>
+      <button type="button" data-tipo="bom" aria-label="Takes bons"><svg><use href="#i-estrela"/></svg>Bons</button>
+    </div>
+    <button type="button" id="reler" aria-label="Ler o cartão de novo"><svg><use href="#i-de-novo"/></svg></button>
+  </div>
+  <section class="vidro bloco" id="fotos-aviso">
+    <p></p>
+    <button type="button" class="botao cheio"></button>
+  </section>
+  <div id="galeria"></div>
+</main>
+
+<main id="camera" class="pagina">
+  <h1>Câmera <em id="cam-estado"></em></h1>
+  <section class="vidro bloco" id="bloco-conexao">
+    <p id="cam-msg" role="status"></p>
+    <label id="campo-senha">Senha do Wi-Fi Direct
+      <input id="senha" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="63">
+    </label>
+    <button id="conectar" type="button" class="botao cheio"><svg><use href="#i-soltar"/></svg><span></span></button>
+    <p id="soltar-nota">Toque para desconectar a câmera</p>
+  </section>
+  <section class="vidro bloco" id="preparar">
+    <h2>Preparar a ZV-E10</h2>
+    <ol>
+      <li><em>MENU → Rede →</em> <b>Função PC Remoto</b> → <b>PC Remoto: Desligado</b>.</li>
+      <li><em>MENU → Rede →</em> <b>Conexão com smartphone</b>: ligue.</li>
+      <li>No mesmo menu, abra <b>Conexão</b>. Aparece um QR Code: aperte o botão <b>Excluir</b> (lixeira) para ver a rede e a senha.</li>
+      <li>Digite aqui essa senha. Ela não é a mesma do PC Remoto.</li>
+      <li>Toque em Conectar e escolha a rede que começa com DIRECT.</li>
+    </ol>
+    <button id="wifi" type="button" class="botao"><svg><use href="#i-wifi"/></svg>Abrir Wi-Fi do Android</button>
+  </section>
+  <section class="vidro bloco">
+    <h2>Calibrar com folha branca</h2>
+    <p id="cal-texto"></p>
+    <div id="cor">
+      <p id="cor-texto"></p>
+      <button id="cor-zerar" type="button">Zerar correção</button>
+    </div>
+    <button id="calibrar" type="button" class="botao"></button>
+  </section>
+  <details class="vidro bloco">
+    <summary>Diagnóstico</summary>
+    <pre id="registro"></pre>
+    <button id="copiar" type="button" class="botao">Copiar</button>
+  </details>
+</main>
+
+<div id="barra" hidden>
+  <p><b></b><span></span></p>
+  <button type="button" id="barra-nao"></button>
+  <button type="button" id="barra-sim"></button>
+  <i><i></i></i>
+</div>
+
+<nav class="vidro">
+  <canvas aria-hidden="true"></canvas>
+  <i class="pilula"></i>
+  <button type="button" data-ir="medir"><svg><use href="#i-medir"/></svg>Medir</button>
+  <button type="button" data-ir="salvos"><svg><use href="#i-salvos"/></svg>Salvos</button>
+  <button type="button" data-ir="fotos"><svg><use href="#i-fotos"/></svg>Fotos</button>
+  <button type="button" data-ir="camera"><svg><use href="#i-camera"/></svg>Câmera</button>
+</nav>
+
+<div id="visor" role="dialog" aria-label="Arquivo da câmera" hidden>
+  <header>
+    <button id="visor-bom" type="button"><svg><use href="#i-estrela"/></svg>Take bom</button>
+    <button id="visor-fechar" type="button" aria-label="Fechar"><svg><use href="#i-fechar"/></svg></button>
+  </header>
+  <figure><img alt=""><svg><use href="#i-video"/></svg></figure>
+  <p><b></b><span></span></p>
+  <button id="visor-luz" type="button" class="botao"></button>
+  <button id="visor-baixar" type="button" class="botao cheio"></button>
+</div>
+
+<div id="ferramentas" hidden>
+  <div class="vidro">
+    <h2>Ferramentas</h2>
+    <ul>
+      <li><button type="button" data-abre="conferir"><svg><use href="#i-conferir"/></svg><span><b>Antes de gravar</b> Bateria, cartão, balanço e exposição</span></button></li>
+      <li><button type="button" data-abre="pele"><svg><use href="#i-pele"/></svg><span><b>Pele certa</b> Tira o verde ou o magenta do rosto</span></button></li>
+      <li><button type="button" data-abre="mapa"><svg><use href="#i-mapa"/></svg><span><b>Mapa da luz</b> Mostra qual lâmpada atrapalha a cor</span></button></li>
+      <li><button type="button" data-abre="vigia"><svg><use href="#i-vigia"/></svg><span><b>Vigia da luz</b> Vibra se a luz mudar</span></button></li>
+      <li><button type="button" data-abre="fantasma"><svg><use href="#i-fantasma"/></svg><span><b>Fantasma</b> Repete o mesmo enquadramento</span></button></li>
+      <li><button type="button" data-abre="reels"><svg><use href="#i-reels"/></svg><span><b>Clima de um print</b> Copia o tom de um Reels</span></button></li>
+    </ul>
+  </div>
+</div>
+
+<div id="painel" role="dialog" hidden>
+  <header><h2></h2><button id="painel-fechar" type="button" aria-label="Fechar"><svg><use href="#i-fechar"/></svg></button></header>
+  <figure id="cena"><div><img id="cena-vivo" alt=""><img id="cena-fantasma" alt=""><i id="rosto"></i></div><p></p></figure>
+  <ul id="conferencia"></ul>
+  <p id="painel-texto" role="status"></p>
+  <section id="fantasma-ajustes">
+    <div class="troca" id="ponta">
+      <i class="pilula"></i>
+      <button type="button" data-ponta="comeco">Começo do vídeo</button>
+      <button type="button" data-ponta="fim">Fim do vídeo</button>
+    </div>
+    <label>Força do fantasma <input id="forca" type="range" min="10" max="90" step="5"></label>
+  </section>
+  <button id="painel-c" type="button"></button>
+  <div class="acoes">
+    <button id="painel-a" type="button" class="botao"></button>
+    <button id="painel-b" type="button" class="botao cheio"></button>
+  </div>
+</div>
+
+<div id="vigia" role="dialog" hidden>
+  <h2></h2>
+  <div class="valor"><b></b><span>K</span></div>
+  <p role="status"></p>
+  <div class="acoes">
+    <button id="vigia-nao" type="button" class="botao">Deixar assim</button>
+    <button id="vigia-sim" type="button" class="botao cheio">Atualizar</button>
+  </div>
+  <button id="vigia-fim" type="button" class="botao">Parar de vigiar</button>
+</div>
+
+<div id="folha" hidden>
+  <form class="vidro">
+    <h2></h2>
+    <div class="troca" id="folha-tipo">
+      <i class="pilula"></i>
+      <button type="button" data-folha="fixo">Este balanço</button>
+      <button type="button" data-folha="clima">O clima</button>
+    </div>
+    <p></p>
+    <input id="nome" type="text" maxlength="40" placeholder="Ex.: Quadra, noite" aria-label="Nome do balanço">
+    <div class="acoes">
+      <button id="folha-nao" type="button" class="botao"></button>
+      <button type="submit" class="botao cheio">Salvar</button>
+    </div>
+  </form>
+</div>
+<script src="app.js"></script>
+<script src="ferramentas.js"></script>
+<script>
+// Sintaxe antiga de propósito: roda até no WebView que não entende o app.js.
+if (!window.TWB) document.body.innerHTML = '<p style="padding:120px 28px;font-size:18px">O TWB precisa do Android System WebView atualizado. Abra a Play Store, procure por “Android System WebView” e toque em Atualizar.</p>'
+</script>
+</body>
+</html>
