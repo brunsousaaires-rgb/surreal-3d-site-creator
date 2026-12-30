@@ -62,6 +62,9 @@ shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 # O emulador é lento e a tela inicial dele às vezes "não responde"; a janela cobriria o app.
 # Se for o TWB que travar, a conferência do log no fim acusa.
 adb shell settings put global hide_error_dialogs 1
+# Tudo menor, para a aba Câmera caber sem rolar: depois de uma rolagem o uiautomator informa os
+# elementos do WebView no lugar errado (o toque de verdade acerta).
+adb shell wm density 310
 adb install -r -g "$APK" || exit 1
 adb logcat -c
 adb shell am start -W -n io.github.twb/.MainActivity || exit 1
@@ -74,8 +77,6 @@ shot 2-aplicado
 grep -q "RECEBIDO 5005=32786/2" "$OUT/camera.txt" || { echo "FALHOU: a câmera não foi para Temp./filtro"; exit 1; }
 
 tap "^Câmera$"
-adb shell input swipe 40 1700 40 700 1500 # a calibração fica abaixo do passo a passo
-sleep 3
 shot 3-camera
 tap "^Calibrar$"
 wait_for "Deixe a folha branca"
