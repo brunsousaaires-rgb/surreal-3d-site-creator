@@ -236,7 +236,7 @@ public class TwbTests {
         w = open(g).apply(4500, 1);
         ok(w.kelvin == 4500 && w.warning != null, "sem G-M na câmera: Kelvin entra e o app avisa");
         g.pcRemote = false;
-        ok(fails(() -> open(g)).contains("PC Remoto"), "explica quando não está em PC Remoto");
+        ok(fails(() -> open(g)).contains("não aceita ajustes"), "explica quando a câmera não aceita ajustes");
         g.requirePairing = true;
         ok(fails(() -> open(g)).contains("Pareamento"), "explica quando falta parear");
 

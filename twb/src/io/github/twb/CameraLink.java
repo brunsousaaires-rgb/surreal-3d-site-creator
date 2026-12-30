@@ -269,6 +269,8 @@ final class CameraLink {
             }
         }
         if (camera == null && card == null) throw first;
+        // Os ajustes falharam antes de abrir o cartão: agora que se sabe qual é a conexão, valem outra tentativa.
+        if (card != null) controlRefused = false;
         if (cancelled) throw new CameraException("Cancelado.");
         target = t;
         listener.onState("on", "", model);
@@ -313,19 +315,20 @@ final class CameraLink {
 
     /** Em PC Remoto basta abrir; na "Conexão com smartphone" a câmera pode querer que se peça o modo. */
     private void openControl(Target t) throws IOException {
-        boolean byMode = cardSeen;
+        boolean byMode = cardSeen || prefs.getBoolean("byMode", false);
         IOException first = null;
         for (int i = 0; i < 2; i++, byMode = !byMode) {
             SonyCamera c = new SonyCamera(ptp(t), sessionLog);
             try {
                 c.connect(byMode);
                 camera = c;
+                prefs.edit().putBoolean("byMode", byMode).apply();
                 model = c.model;
                 lastSeen = "";
                 return;
             } catch (IOException e) {
                 if (first == null) first = e;
-                if (cancelled || !c.hasModes()) throw first;
+                if (cancelled || !byMode && !c.hasModes()) throw first;
             } finally {
                 opening = null;
             }

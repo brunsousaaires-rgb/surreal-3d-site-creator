@@ -112,11 +112,6 @@
   <h1>Câmera <em id="cam-estado"></em></h1>
   <section class="vidro bloco" id="bloco-conexao">
     <p id="cam-msg" role="status"></p>
-    <div class="troca" id="modo">
-      <i class="pilula"></i>
-      <button type="button" data-modo="pc">Balanço</button>
-      <button type="button" data-modo="smart">Fotos e vídeos</button>
-    </div>
     <label id="campo-senha">Senha do Wi-Fi Direct
       <input id="senha" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="63">
     </label>
@@ -125,18 +120,11 @@
   </section>
   <section class="vidro bloco" id="preparar">
     <h2>Preparar a ZV-E10</h2>
-    <ol data-para="pc">
-      <li><em>MENU → Rede →</em> <b>Conexão com smartphone</b>: Desligada.</li>
-      <li><em>MENU → Rede →</em> <b>Função PC Remoto</b> → método de conexão: <b>Wi-Fi Direct</b>.</li>
-      <li>No mesmo menu, <b>PC Remoto: Ligado</b>.</li>
-      <li>Abra <b>Info. Wi-Fi Direct</b>: a senha que aparece é a que você digita aqui.</li>
-      <li>Toque em Conectar e escolha a rede que começa com DIRECT.</li>
-    </ol>
-    <ol data-para="smart">
+    <ol>
       <li><em>MENU → Rede →</em> <b>Função PC Remoto</b> → <b>PC Remoto: Desligado</b>.</li>
       <li><em>MENU → Rede →</em> <b>Conexão com smartphone</b>: ligue.</li>
       <li>No mesmo menu, abra <b>Conexão</b>. Aparece um QR Code: aperte o botão <b>Excluir</b> (lixeira) para ver a rede e a senha.</li>
-      <li>Digite aqui essa senha. A rede não é a mesma do PC Remoto.</li>
+      <li>Digite aqui essa senha. Ela não é a mesma do PC Remoto.</li>
       <li>Toque em Conectar e escolha a rede que começa com DIRECT.</li>
     </ol>
     <button id="wifi" type="button" class="botao"><svg><use href="#i-wifi"/></svg>Abrir Wi-Fi do Android</button>

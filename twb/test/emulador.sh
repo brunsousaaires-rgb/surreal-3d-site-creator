@@ -23,7 +23,7 @@ finish() {
 }
 trap finish EXIT
 
-# Centro do primeiro elemento cujo texto ou descrição casa com a expressão (com ULTIMO=1, do último).
+# Centro do primeiro elemento cujo texto ou descrição casa com a expressão.
 where() {
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb pull /sdcard/ui.xml "$OUT/ui.xml" > /dev/null 2>&1
   python3 - "$OUT/ui.xml" "$1" <<'PY'
@@ -32,9 +32,7 @@ try:
     root = E.parse(sys.argv[1]).getroot()
 except Exception:
     sys.exit(1)
-import os
-nodes = list(root.iter('node'))
-for n in reversed(nodes) if os.environ.get('ULTIMO') else nodes:
+for n in root.iter('node'):
     if re.search(sys.argv[2], n.get('text', '')) or re.search(sys.argv[2], n.get('content-desc', '')):
         a = list(map(int, re.findall(r'\d+', n.get('bounds'))))
         print((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)
@@ -90,12 +88,7 @@ GM=$(grep -oE "RECEBIDO D210=[0-9]+" "$OUT/camera.txt" | tail -1 | cut -d= -f2)
 echo "  calibrou em $K K, G-M $GM"
 if [ "$K" -lt 4200 ] || [ "$K" -gt 4400 ] || [ "$GM" -lt 186 ] || [ "$GM" -gt 190 ]; then echo "FALHOU: esperado 4300 e 188"; exit 1; fi
 
-# Fotos e vídeos: troca a conexão, vê as miniaturas, baixa um vídeo e uma foto e confere byte a byte.
-tap "^Fotos$"
-tap "Trocar a conexão"
-sleep 2
-ULTIMO=1 tap "^Conectar$" # o primeiro é o da barra de cima, que só leva a esta aba
-wait_for "^ZV-E10$" 40
+# Fotos e vídeos, na mesma conexão: vê as miniaturas, baixa um vídeo e uma foto e confere byte a byte.
 tap "^Fotos$"
 wait_for "DSC00001.JPG, foto" 30 # o mais antigo: a lista chegou inteira
 sleep 3
@@ -125,7 +118,7 @@ adb shell input keyevent HOME
 sleep 3
 adb shell am start -W -n io.github.twb/.MainActivity > /dev/null
 tap "^Medir$"
-tap "Medir de novo"  # agora na conexão que também mostra o cartão
+tap "Medir de novo"  # do cartão de volta aos ajustes
 sleep 2
 tap "Medir a luz"
 wait_for "Aplicado na ZV-E10"

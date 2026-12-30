@@ -30,8 +30,6 @@ const st = {
   medindo: false,
   proximoId: 1,
   pedidos: new Map(),
-  /** Que conexão a pessoa escolheu: pc (PC Remoto) ou smart (Conexão com smartphone, que mostra o cartão). */
-  modo: ler('modo', 'pc'),
 }
 
 // ---- contas ----
@@ -107,6 +105,7 @@ function pintaResultado() {
   else if (r.envio === 'fora') nota = `Ou digite na câmera: ${fmtK(r.k)} K${r.gm ? ` e ${fmtGm(r.gm)}` : ''}.`
   else if (!r.estavel) nota = 'A luz não estabilizou. Se parecer errado, meça de novo.'
   else if (r.folha) nota = 'Calibrado: a folha ficou neutra na imagem da câmera. Vale para as próximas medições.'
+  else if (r.envio === 'ok' && !st.calibrado) nota = 'Puxou para o verde ou o magenta? Calibre com a folha branca, na aba Câmera.'
   else nota = 'Ficou diferente na câmera? Ajuste no − e no +.'
   $('#res-nota').textContent = nota
   const auto = corrige(r.brutoK, r.brutoGm)
@@ -210,7 +209,7 @@ function pintaLink() {
   $('#status').dataset.s = s
   $('#status span').textContent = { off: 'Conectar', wifi: 'Entrando no Wi-Fi', connecting: 'Conectando', on: nome }[s]
   $('#cam-estado').textContent = { off: 'desconectada', wifi: 'entrando no Wi-Fi', connecting: 'conectando', on: `${nome} conectada` }[s]
-  $('#campo-senha').hidden = $('#modo').hidden = s !== 'off'
+  $('#campo-senha').hidden = s !== 'off'
   $('#conectar span').textContent = { off: 'Conectar', on: 'Desconectar' }[s] || 'Cancelar'
   $('#conectar').classList.toggle('cheio', s === 'off')
   $('#conectar svg').style.display = s === 'on' ? '' : 'none'
@@ -220,17 +219,8 @@ function pintaLink() {
   pintaCal()
 }
 
-const chaveSenha = () => (st.modo === 'smart' ? 'senhaFotos' : 'senha')
-/** Cada conexão da câmera tem a sua rede e a sua senha. */
-function trocaModo(modo) {
-  st.modo = modo
-  guardar('modo', modo)
-  for (const b of document.querySelectorAll('[data-modo]')) b.setAttribute('aria-pressed', b.dataset.modo === modo)
-  pilula('#modo', modo === 'pc' ? 0 : 1)
-  for (const l of document.querySelectorAll('[data-para]')) l.hidden = l.dataset.para !== modo
-  $('#senha').value = ler(chaveSenha(), '')
-}
-const conecta = (senha) => Native.connect(senha, st.modo === 'smart')
+/** A "Conexão com smartphone" serve para tudo; a aba só diz o que abrir primeiro. */
+const conecta = (senha) => Native.connect(senha, st.tab === 'fotos')
 
 function pintaCamera() {
   const c = st.camera
@@ -318,7 +308,7 @@ function leCelular() {
 
 function abreFotos() {
   leCelular()
-  if (st.link === 'on' && (st.modo === 'smart' || fo.itens.size)) Native.showCard(false)
+  if (st.link === 'on') Native.showCard(false)
   montaGaleria()
 }
 
@@ -432,7 +422,7 @@ function pintaFotos() {
   } else if (st.link === 'wifi' || st.link === 'connecting') {
     estado = 'conectando'
   } else if (!ligada) {
-    aviso = 'Para ver as fotos e os vídeos, a ZV-E10 precisa estar em Conexão com smartphone, e não em PC Remoto.'
+    aviso = 'Conecte a ZV-E10 para ver as fotos e os vídeos do cartão.'
     botao = 'Conectar'
   } else if (fo.estado === 'opening') {
     estado = 'abrindo o cartão'
@@ -445,7 +435,7 @@ function pintaFotos() {
     if (fo.estado === 'done') aviso = 'O cartão está sem fotos e vídeos.'
     else {
       estado = 'cartão fechado'
-      aviso = 'Nesta conexão a ZV-E10 não mostra o cartão. Na câmera, desligue o PC Remoto e ligue a Conexão com smartphone.'
+      aviso = 'Nesta conexão a ZV-E10 não mostra o cartão. Nela, desligue o PC Remoto e ligue a Conexão com smartphone, que serve também para o balanço.'
       botao = 'Trocar a conexão'
     }
   }
@@ -622,7 +612,10 @@ const eventos = {
       if (fo.indo) eventos.transferEnd({ saved: 0, failed: fo.indo.faltam.size, msg: msg || 'A conexão com a câmera caiu.' })
       fechaVisor()
       if (st.tab === 'fotos') montaGaleria()
-    } else if (st.tab === 'fotos') pintaFotos()
+    } else if (st.tab === 'fotos') {
+      if (state === 'on') Native.showCard(false)
+      pintaFotos()
+    }
     if (state !== 'off') st.dica = ''
     $('#cam-msg').textContent = msg || st.dica || ''
     if (msg && state === 'off' && st.tab !== 'camera') vai('camera') // o motivo e o que conferir estão lá
@@ -631,7 +624,7 @@ const eventos = {
     if (st.tab === 'salvos') pintaSalvos()
     if (!st.res) return
     // Quem conectou para ver as fotos não quer a câmera saindo do cartão para receber uma medição antiga.
-    if (state === 'on' && st.res.envio === 'fora' && (st.modo === 'pc' || st.tab === 'medir')) enviarResultado()
+    if (state === 'on' && st.res.envio === 'fora' && st.tab !== 'fotos') enviarResultado()
     else if (state === 'off') {
       if (st.res.envio !== 'erro') st.res.envio = 'fora'
       pintaResultado()
@@ -766,7 +759,7 @@ for (const m of document.querySelectorAll('.pagina')) {
   )
 }
 $('#status').onclick = () => {
-  const senha = ler(chaveSenha(), '')
+  const senha = ler('senha', '')
   if (st.link === 'off' && senha && st.tab !== 'camera') conecta(senha)
   else vai('camera')
 }
@@ -823,13 +816,9 @@ $('#folha').onclick = (e) => {
 $('#conectar').onclick = () => {
   if (st.link !== 'off') return Native.disconnect()
   const senha = $('#senha').value.trim()
-  guardar(chaveSenha(), senha)
+  guardar('senha', senha)
   $('#senha').blur()
   conecta(senha)
-}
-$('#modo').onclick = (e) => {
-  const b = e.target.closest('[data-modo]')
-  if (b) trocaModo(b.dataset.modo)
 }
 $('#onde').onclick = (e) => {
   const b = e.target.closest('[data-onde]')
@@ -847,10 +836,9 @@ $('#filtro').onclick = (e) => {
 $('#reler').onclick = () => Native.showCard(true)
 $('#fotos-aviso button').onclick = () => {
   if (st.link === 'on' && fo.estado === 'error') return Native.showCard(true)
-  if (st.link === 'on') Native.disconnect()
-  trocaModo('smart')
-  const senha = ler('senhaFotos', '')
+  const senha = ler('senha', '')
   if (st.link === 'off' && senha) return conecta(senha)
+  if (st.link === 'on') Native.disconnect()
   vai('camera')
   $('#cam-msg').textContent = st.dica = 'Prepare a câmera como está logo abaixo, digite a senha e conecte.'
 }
@@ -914,7 +902,12 @@ $('#copiar').onclick = () => {
 }
 
 Native.ready()
-trocaModo(st.modo)
+// Versões antigas guardavam a senha da Conexão com smartphone separada da do PC Remoto.
+if (ler('senhaFotos', '')) {
+  guardar('senha', ler('senhaFotos', ''))
+  guardar('senhaFotos', '')
+}
+$('#senha').value = ler('senha', '')
 pintaLink()
 vai('medir')
-Native.connectIfNear(st.modo === 'smart')
+Native.connectIfNear(false)

@@ -106,7 +106,7 @@ public final class SonyCamera implements Closeable {
             model = device.model;
             firmware = device.firmware;
             if (!device.has(OP_SDIO_CONNECT)) {
-                throw new CameraException("A câmera respondeu, mas não está em PC Remoto. Nela: MENU → Rede → Função PC Remoto → PC Remoto: Ligado.");
+                throw new CameraException("A câmera respondeu, mas não aceita ajustes agora. Nela, em MENU → Rede, confira se a Conexão com smartphone ou o PC Remoto está ligado.");
             }
             PtpIp.Response open = byMode
                     ? ptp.transaction(OP_SDIO_OPEN_SESSION, new int[] {1, 0}, null)
@@ -244,6 +244,7 @@ public final class SonyCamera implements Closeable {
         }
         White w = read();
         w.warning = warning;
+        log.log(String.format(java.util.Locale.ROOT, "Balanço na câmera: %d K, G-M %+.2f (pedido %d K, %+.2f)", w.kelvin, w.gm, kelvin, gm));
         return w;
     }
 

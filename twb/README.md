@@ -5,14 +5,15 @@ vai direto para a câmera. Os balanços podem ser salvos com nome e reaplicados 
 mostra as fotos e os vídeos do cartão, com miniaturas, e baixa os originais para a galeria.
 
 **Versão de teste.** Conexão, Kelvin e G-M já foram aceitos por uma ZV-E10 de verdade (firmware 2.02,
-Galaxy S23 FE com Android 16). A calibração pela imagem ao vivo e a transferência de arquivos só foram
-testadas contra a câmera simulada. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*.
+Galaxy S23 FE com Android 16). Na **Conexão com smartphone**, essa câmera
+abriu o cartão (4.232 itens) e os ajustes de balanço. A calibração pela imagem ao vivo e o download só foram
+testados contra a câmera simulada. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*.
 
 ## Como usar
 
 1. Instale o APK (o Android pede para permitir apps desse navegador) e libere a câmera.
-2. Na ZV-E10: **MENU → Rede → Conexão com smartphone: Desligada**; em **Função PC Remoto**, método
-   **Wi-Fi Direct** e **PC Remoto: Ligado**. **Info. Wi-Fi Direct** mostra a senha.
+2. Na ZV-E10, em **MENU → Rede**: **PC Remoto: Desligado** e **Conexão com smartphone** ligada. No mesmo
+   menu, em **Conexão**, o botão **Excluir** troca o QR Code pela rede e a senha.
 3. No TWB, aba **Câmera**: digite a senha, **Conectar** e escolha a rede que começa com `DIRECT-`.
 4. Na primeira vez, faça a **calibração** (abaixo).
 5. Aba **Medir**: aponte para a cena e toque no botão. "Aplicado na ZV-E10" só aparece depois que a
@@ -21,9 +22,8 @@ testadas contra a câmera simulada. Se algo falhar, mande o texto de *Câmera �
 - **Calibração**: o sensor do celular não vê a cor igual ao da Sony. O celular mede uma folha branca e
   o app muda o Kelvin e o G-M da ZV-E10, olhando a imagem ao vivo dela, até a folha ficar neutra. A
   diferença vira a correção das próximas medições.
-- **Fotos e vídeos** (aba **Fotos**): a ZV-E10 só mostra o cartão na **Conexão com smartphone**, com o
-  **PC Remoto Desligado**; a rede e a senha são outras. Na aba **Câmera**, escolha *Fotos e vídeos* antes
-  de conectar. Os arquivos vão para `DCIM/TWB`. O TWB só lê o cartão, nunca apaga. Vídeo sem miniatura na
+- **Fotos e vídeos** (aba **Fotos**): na mesma conexão do balanço; passar de um para o outro leva alguns
+  segundos. O PC Remoto também serve para o balanço, mas nele a câmera esconde o cartão. Os arquivos vão para `DCIM/TWB`. O TWB só lê o cartão, nunca apaga. Vídeo sem miniatura na
   câmera aparece com um ícone até ser baixado; aí o Android faz a miniatura.
 - **Correção à mão**: ajuste no − e no + e toque em *Usar esta correção nas próximas medições*.
 - Enquanto conectado, a câmera grava as fotos só no cartão; ao desconectar pelo app, o destino volta
