@@ -189,7 +189,7 @@ shot 9-mapa
 tap "^Fechar o mapa$"
 tap "^Ferramentas$"
 tap "^Vigia da luz"
-wait_for "^De olho na luz$"
+wait_for "^Deixe o celular parado"
 sleep 3
 shot 9-vigia
 tap "^Parar de vigiar$"

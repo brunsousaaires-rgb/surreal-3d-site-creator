@@ -327,7 +327,7 @@ body[data-tab=medir] #mapa .vidro::before { background: linear-gradient(var(--vi
 #conferencia em:empty { display: none; }
 #conferencia strong { flex: none; font: 600 19px/1.2 Barlow, sans-serif; }
 #painel-texto { flex: none; min-height: 42px; }
-#painel .acoes { flex: none; }
+#painel .acoes { flex: none; margin-top: auto; }
 #painel .acoes > :nth-child(1)[hidden] + button { grid-column: 1 / -1; }
 #painel .botao:disabled { opacity: .55; }
 #painel-c { flex: none; min-height: 44px; font-weight: 500; color: var(--laranja); margin: -8px 0; }
