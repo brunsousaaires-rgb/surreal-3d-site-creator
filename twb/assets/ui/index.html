@@ -8,13 +8,15 @@
 </head>
 <body data-tab="medir">
 <svg width="0" height="0" aria-hidden="true">
-  <symbol id="i-medir" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.6"/></symbol>
-  <symbol id="i-salvos" viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.7" r="2.4"/></symbol>
-  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.3-2h5.4L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z"/><circle cx="12" cy="13" r="3.4"/></symbol>
-  <symbol id="i-fotos" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="m4.5 16.5 4.5-4.5 3.5 3.5 2.5-2.5 4.5 4"/><circle cx="15" cy="9.3" r="1.2"/></symbol>
+  <symbol id="i-medir" viewBox="0 0 24 24"><path d="M13.6 4.2a8 8 0 0 1 6.2 6.2M19.8 13.6a8 8 0 0 1-6.2 6.2M10.4 19.8a8 8 0 0 1-6.2-6.2M4.2 10.4a8 8 0 0 1 6.2-6.2"/><circle cx="12" cy="12" r="3.4" style="fill:var(--cheio,none)"/></symbol>
+  <symbol id="i-salvos" viewBox="0 0 24 24"><path d="M7.5 4h9A1.5 1.5 0 0 1 18 5.5V20l-6-4.2L6 20V5.5A1.5 1.5 0 0 1 7.5 4Z" style="fill:var(--cheio,none)"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.3-2h5.4L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z" style="fill:var(--cheio,none)"/><circle cx="12" cy="13" r="3.4" style="stroke:var(--dentro,currentColor)"/></symbol>
+  <symbol id="i-fotos" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2.5" style="fill:var(--cheio,none)"/><path d="m4.5 16.5 4.5-4.5 3.5 3.5 2.5-2.5 4.5 4" style="stroke:var(--dentro,currentColor)"/><circle cx="15" cy="9.3" r="1.2" style="stroke:var(--dentro,currentColor)"/></symbol>
   <symbol id="i-video" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z" fill="currentColor"/></symbol>
   <symbol id="i-de-novo" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 4v4.5h-4.5"/></symbol>
   <symbol id="i-fechar" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-soltar" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1M5 5l14 14"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3.5 9.5a12.5 12.5 0 0 1 17 0M6.6 13a8 8 0 0 1 10.8 0M9.6 16.4a3.6 3.6 0 0 1 4.8 0M12 19.6v.1"/></symbol>
   <symbol id="i-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-enviar" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -22,6 +24,8 @@
   <symbol id="i-editar" viewBox="0 0 24 24"><path d="M5 19h3.5L19 8.5 15.5 5 5 15.5Z"/></symbol>
   <symbol id="i-aviso" viewBox="0 0 24 24"><path d="M12 7v6.5M12 17v.2"/><circle cx="12" cy="12" r="9"/></symbol>
 </svg>
+
+<div id="fundo" aria-hidden="true"></div>
 
 <header id="topo">
   <img src="logo.svg" alt="TWB">
@@ -84,13 +88,17 @@
 <main id="fotos" class="pagina">
   <h1>Fotos <em id="fotos-estado" role="status"></em></h1>
   <div class="troca" id="onde">
+    <i class="pilula"></i>
     <button type="button" data-onde="camera">Na câmera</button>
     <button type="button" data-onde="celular">No celular</button>
   </div>
   <div id="filtro">
-    <button type="button" data-tipo="">Tudo</button>
-    <button type="button" data-tipo="foto">Fotos</button>
-    <button type="button" data-tipo="video">Vídeos</button>
+    <div class="chips">
+      <i class="pilula"></i>
+      <button type="button" data-tipo="">Tudo</button>
+      <button type="button" data-tipo="foto">Fotos</button>
+      <button type="button" data-tipo="video">Vídeos</button>
+    </div>
     <button type="button" id="reler" aria-label="Ler o cartão de novo"><svg><use href="#i-de-novo"/></svg></button>
   </div>
   <section class="vidro bloco" id="fotos-aviso">
@@ -105,31 +113,33 @@
   <section class="vidro bloco" id="bloco-conexao">
     <p id="cam-msg" role="status"></p>
     <div class="troca" id="modo">
+      <i class="pilula"></i>
       <button type="button" data-modo="pc">Balanço</button>
       <button type="button" data-modo="smart">Fotos e vídeos</button>
     </div>
     <label id="campo-senha">Senha do Wi-Fi Direct
       <input id="senha" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="63">
     </label>
-    <button id="conectar" type="button" class="botao cheio"></button>
+    <button id="conectar" type="button" class="botao cheio"><svg><use href="#i-soltar"/></svg><span></span></button>
+    <p id="soltar-nota">Toque para desconectar a câmera</p>
   </section>
   <section class="vidro bloco" id="preparar">
     <h2>Preparar a ZV-E10</h2>
     <ol data-para="pc">
-      <li>MENU → Rede → <b>Conexão com smartphone</b>: Desligada.</li>
-      <li>MENU → Rede → <b>Função PC Remoto</b> → método de conexão: <b>Wi-Fi Direct</b>.</li>
+      <li><em>MENU → Rede →</em> <b>Conexão com smartphone</b>: Desligada.</li>
+      <li><em>MENU → Rede →</em> <b>Função PC Remoto</b> → método de conexão: <b>Wi-Fi Direct</b>.</li>
       <li>No mesmo menu, <b>PC Remoto: Ligado</b>.</li>
       <li>Abra <b>Info. Wi-Fi Direct</b>: a senha que aparece é a que você digita aqui.</li>
       <li>Toque em Conectar e escolha a rede que começa com DIRECT.</li>
     </ol>
     <ol data-para="smart">
-      <li>MENU → Rede → <b>Função PC Remoto</b> → <b>PC Remoto: Desligado</b>.</li>
-      <li>MENU → Rede → <b>Conexão com smartphone</b>: ligue.</li>
+      <li><em>MENU → Rede →</em> <b>Função PC Remoto</b> → <b>PC Remoto: Desligado</b>.</li>
+      <li><em>MENU → Rede →</em> <b>Conexão com smartphone</b>: ligue.</li>
       <li>No mesmo menu, abra <b>Conexão</b>. Aparece um QR Code: aperte o botão <b>Excluir</b> (lixeira) para ver a rede e a senha.</li>
       <li>Digite aqui essa senha. A rede não é a mesma do PC Remoto.</li>
       <li>Toque em Conectar e escolha a rede que começa com DIRECT.</li>
     </ol>
-    <button id="wifi" type="button" class="botao">Abrir Wi-Fi do Android</button>
+    <button id="wifi" type="button" class="botao"><svg><use href="#i-wifi"/></svg>Abrir Wi-Fi do Android</button>
   </section>
   <section class="vidro bloco">
     <h2>Calibrar com folha branca</h2>
@@ -156,6 +166,7 @@
 
 <nav class="vidro">
   <canvas aria-hidden="true"></canvas>
+  <i class="pilula"></i>
   <button type="button" data-ir="medir"><svg><use href="#i-medir"/></svg>Medir</button>
   <button type="button" data-ir="salvos"><svg><use href="#i-salvos"/></svg>Salvos</button>
   <button type="button" data-ir="fotos"><svg><use href="#i-fotos"/></svg>Fotos</button>

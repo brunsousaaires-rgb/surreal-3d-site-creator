@@ -67,6 +67,8 @@ shot 2-aplicado
 grep -q "RECEBIDO 5005=32786/2" "$OUT/camera.txt" || { echo "FALHOU: a câmera não foi para Temp./filtro"; exit 1; }
 
 tap "^Câmera$"
+adb shell input swipe 500 1500 500 500 400 # a calibração fica abaixo do passo a passo
+sleep 1
 tap "^Calibrar$"
 wait_for "Deixe a folha branca"
 shot 3-calibrar

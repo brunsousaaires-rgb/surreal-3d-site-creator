@@ -84,6 +84,7 @@ function pintaResultado() {
   const r = st.res
   $('#resultado').hidden = !r
   $('#ao-vivo').hidden = !!r
+  document.body.classList.toggle('com-resultado', !!r)
   pintaGuia()
   if (!r) return
   $('#res-k').textContent = fmtK(r.k)
@@ -210,9 +211,11 @@ function pintaLink() {
   $('#status span').textContent = { off: 'Conectar', wifi: 'Entrando no Wi-Fi', connecting: 'Conectando', on: nome }[s]
   $('#cam-estado').textContent = { off: 'desconectada', wifi: 'entrando no Wi-Fi', connecting: 'conectando', on: `${nome} conectada` }[s]
   $('#campo-senha').hidden = $('#modo').hidden = s !== 'off'
-  $('#preparar').hidden = s === 'on' // conectada, o passo a passo só empurraria a calibração para baixo
-  $('#conectar').textContent = { off: 'Conectar', on: 'Desconectar' }[s] || 'Cancelar'
+  $('#conectar span').textContent = { off: 'Conectar', on: 'Desconectar' }[s] || 'Cancelar'
   $('#conectar').classList.toggle('cheio', s === 'off')
+  $('#conectar svg').style.display = s === 'on' ? '' : 'none'
+  $('#soltar-nota').hidden = s !== 'on'
+  $('#cam-estado').classList.toggle('acesa', s === 'on')
   pintaCamera()
   pintaCal()
 }
@@ -223,6 +226,7 @@ function trocaModo(modo) {
   st.modo = modo
   guardar('modo', modo)
   for (const b of document.querySelectorAll('[data-modo]')) b.setAttribute('aria-pressed', b.dataset.modo === modo)
+  pilula('#modo', modo === 'pc' ? 0 : 1)
   for (const l of document.querySelectorAll('[data-para]')) l.hidden = l.dataset.para !== modo
   $('#senha').value = ler(chaveSenha(), '')
 }
@@ -416,6 +420,8 @@ function pintaFotos() {
   const ligada = st.link === 'on'
   for (const b of document.querySelectorAll('[data-onde]')) b.setAttribute('aria-pressed', b.dataset.onde === fo.onde)
   for (const b of document.querySelectorAll('[data-tipo]')) b.setAttribute('aria-pressed', b.dataset.tipo === fo.tipo)
+  pilula('#onde', cam ? 0 : 1)
+  pilula('.chips', ['', 'foto', 'video'].indexOf(fo.tipo))
   $('#reler').hidden = !cam || !ligada || fo.estado !== 'done' || !!fo.indo
   const n = lista().size
   let estado = cam ? (ligada ? plural(n, 'arquivo no cartão', 'arquivos no cartão') : 'direto do cartão da ZV-E10') : plural(n, 'arquivo na pasta TWB da galeria', 'arquivos na pasta TWB da galeria')
@@ -523,13 +529,30 @@ function abreNoCelular(id) {
 }
 
 // ---- navegação ----
+/** Desliza a pílula acesa até o item de número i. */
+const pilula = (caixa, i) => $(caixa).style.setProperty('--i', i)
+const calmo = matchMedia('(prefers-reduced-motion: reduce)')
+
+/** A logo acompanha a rolagem da tela aberta. */
+let quadro = 0
+function rolou() {
+  quadro ||= requestAnimationFrame(() => {
+    quadro = 0
+    $('#topo').style.setProperty('--rolagem', limita($(`main#${st.tab}`).scrollTop / 64, 0, 1))
+  })
+}
+
 function vai(tab) {
+  const mudou = st.tab !== tab
   st.tab = tab
   document.body.dataset.tab = tab
   for (const b of document.querySelectorAll('nav button')) {
     if (b.dataset.ir === tab) b.setAttribute('aria-current', 'page')
     else b.removeAttribute('aria-current')
   }
+  pilula('nav', ['medir', 'salvos', 'fotos', 'camera'].indexOf(tab))
+  if (mudou) $('#topo').classList.add('trocando') // cada tela tem a sua rolagem: a logo vai até lá deslizando
+  rolou()
   if (tab === 'salvos') pintaSalvos()
   if (tab === 'fotos') abreFotos()
   if (tab === 'camera') {
@@ -728,7 +751,19 @@ window.TWB = {
 // ---- toques ----
 $('nav').onclick = (e) => {
   const b = e.target.closest('[data-ir]')
-  if (b) vai(b.dataset.ir)
+  if (!b) return
+  if (!calmo.matches) b.firstElementChild.animate({ transform: ['scale(1)', 'scale(.92)', 'scale(1.08)', 'scale(1)'] }, { duration: 380, easing: 'ease-out' })
+  vai(b.dataset.ir)
+}
+for (const m of document.querySelectorAll('.pagina')) {
+  m.addEventListener(
+    'scroll',
+    () => {
+      $('#topo').classList.remove('trocando')
+      rolou()
+    },
+    { passive: true },
+  )
 }
 $('#status').onclick = () => {
   const senha = ler(chaveSenha(), '')
@@ -809,7 +844,6 @@ $('#filtro').onclick = (e) => {
   fo.tipo = b.dataset.tipo
   montaGaleria()
 }
-$('#fotos').onscroll = () => document.body.classList.toggle('rolou', $('#fotos').scrollTop > 30)
 $('#reler').onclick = () => Native.showCard(true)
 $('#fotos-aviso button').onclick = () => {
   if (st.link === 'on' && fo.estado === 'error') return Native.showCard(true)

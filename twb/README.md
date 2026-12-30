@@ -70,4 +70,4 @@ Android 16. (No 12 o app também mediu e aplicou, mas o `uiautomator` de lá nã
 atualizado; se não estiver, o app avisa. O APK é assinado com uma chave de teste que está no repositório
 (`twb-teste.keystore`): serve para instalar versões novas por cima, não para publicar em loja.
 
-Fontes: Barlow Condensed, Poppins e Lora, sob a licença OFL (`assets/ui/fonts/`).
+Fontes: Barlow Condensed e Poppins, sob a licença OFL (`assets/ui/fonts/`).

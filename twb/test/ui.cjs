@@ -104,7 +104,7 @@ function nativo() {
     if (im) {
       const [w, h] = im[1] === 'previa' ? [1616, 1080] : [160, 120]
       return r.writeHead(200, { 'content-type': 'image/svg+xml' }).end(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 160 120"><rect width="160" height="120" fill="hsl(${(im[2] * 47) % 360} 45% 45%)"/><path d="M0 120 60 50l35 40 20-20 45 50z" fill="#0006"/><circle cx="118" cy="32" r="13" fill="#fffc"/></svg>`)
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 160 120"><rect width="160" height="120" fill="hsl(${(im[2] * 47) % 360} 45% 45%)"/><path d="M0 120 60 50l35 40 20-20 45 50z" fill="#0006"/></svg>`)
     }
     const f = path.join(root, new URL(q.url, 'http://x').pathname.replace(/^\/$/, '/index.html'))
     if (!f.startsWith(root) || !fs.existsSync(f)) return r.writeHead(404).end()
@@ -299,6 +299,27 @@ function nativo() {
     await p.waitForTimeout(500)
     assert.ok((await cam(() => window.cam.pedidas.length)) < 40, 'só pede as miniaturas visíveis')
     await shot('22-fotos')
+
+    // a logo some com a rolagem e volta; a pílula desliza; só se animam transform, opacity e filter
+    const logo = () => p.evaluate(() => +getComputedStyle(document.querySelector('#topo img')).opacity)
+    const rola = (y) => p.evaluate((y) => ((document.querySelector('#fotos').scrollTop = y), new Promise((r) => setTimeout(r, 120))), y)
+    await rola(32)
+    assert.equal(await logo(), 0.5)
+    await rola(300)
+    assert.equal(await logo(), 0)
+    await shot('22b-rolada')
+    await p.tap('[data-ir=salvos]')
+    const animadas = await p.evaluate(() => [...new Set(document.getAnimations().flatMap((a) => a.effect.getKeyframes().flatMap(Object.keys)))])
+    assert.ok(animadas.includes('transform') && animadas.includes('filter'), `animadas: ${animadas}`)
+    assert.deepStrictEqual(animadas.filter((k) => !['transform', 'opacity', 'filter', 'offset', 'computedOffset', 'easing', 'composite'].includes(k)), [])
+    await p.waitForTimeout(450)
+    assert.equal(await logo(), 1)
+    const centro = (s) => p.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return Math.round(r.left + r.width / 2) }, s)
+    await p.waitForTimeout(150)
+    assert.ok(Math.abs((await centro('nav .pilula')) - (await centro('nav [data-ir=salvos]'))) <= 1)
+    await p.tap('[data-ir=fotos]')
+    await rola(0)
+    assert.equal(await logo(), 1)
 
     // vídeo sem miniatura na câmera: ícone até baixar, depois a do celular
     await p.tap('[data-tipo=video]')
