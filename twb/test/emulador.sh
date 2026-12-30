@@ -52,7 +52,9 @@ wait_for() {
 }
 tap() {
   wait_for "$1"
-  adb shell input tap $(where "$1")
+  local at; at=$(where "$1")
+  echo "  toque em $at"
+  adb shell input tap $at
   sleep 1
 }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
@@ -69,8 +71,9 @@ shot 2-aplicado
 grep -q "RECEBIDO 5005=32786/2" "$OUT/camera.txt" || { echo "FALHOU: a câmera não foi para Temp./filtro"; exit 1; }
 
 tap "^Câmera$"
-adb shell input swipe 500 1500 500 500 400 # a calibração fica abaixo do passo a passo
-sleep 1
+adb shell input swipe 40 1700 40 700 1500 # a calibração fica abaixo do passo a passo
+sleep 3
+shot 3-camera
 tap "^Calibrar$"
 wait_for "Deixe a folha branca"
 shot 3-calibrar
