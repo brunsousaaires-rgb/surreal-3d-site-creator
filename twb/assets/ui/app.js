@@ -292,7 +292,7 @@ const fo = {
 const lista = () => (fo.onde === 'camera' ? fo.itens : fo.locais)
 const chave = (i) => `${i.name.replace(/ \(\d+\)(?=\.\w+$)/, '')}/${i.size}`
 const noFiltro = (i) => !fo.tipo || (i.kind === 'video') === (fo.tipo === 'video')
-const fmtTam = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : `${b < 1e7 ? (b / 1e6).toFixed(1).replace('.', ',') : Math.round(b / 1e6)} MB`)
+const fmtTam = (b) => (b < 1e5 ? `${Math.ceil(b / 1e3)} KB` : b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : `${b < 1e7 ? (b / 1e6).toFixed(1).replace('.', ',') : Math.round(b / 1e6)} MB`)
 const plural = (n, um, muitos) => `${fmtK(n)} ${n === 1 ? um : muitos}`
 const soma = (ids) => ids.reduce((t, id) => t + (fo.itens.get(id)?.size || 0), 0)
 

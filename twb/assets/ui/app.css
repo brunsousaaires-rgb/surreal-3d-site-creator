@@ -101,6 +101,8 @@ dd { margin: 0; font-weight: 600; font-size: 16px; white-space: nowrap; font-var
 #disparo[aria-busy=true] i { background: var(--laranja); animation: pulsa .7s ease-in-out infinite alternate; }
 @keyframes pulsa { to { transform: scale(.72); } }
 #guia { position: absolute !important; top: calc(var(--topo) + 76px); left: 16px; right: 16px; padding: 16px 18px 8px; }
+/* Aparece por cima de uma folha branca: precisa de um véu mais escuro. */
+body[data-tab=medir] #guia::before { background: linear-gradient(var(--vidro), var(--vidro)), rgba(11, 11, 13, .86); }
 #guia p { padding-bottom: 8px; }
 #guia button, #cor-zerar { min-height: 44px; font-weight: 500; color: var(--laranja); }
 #aviso-medir { position: absolute; top: 34%; left: 32px; right: 32px; padding: 18px; border-radius: 20px; background: rgba(11, 11, 13, .84); box-shadow: var(--fio); border: 1px solid var(--linha); }

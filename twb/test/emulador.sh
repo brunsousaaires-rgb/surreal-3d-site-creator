@@ -97,7 +97,7 @@ sleep 2
 ULTIMO=1 tap "^Conectar$" # o primeiro é o da barra de cima, que só leva a esta aba
 wait_for "^ZV-E10$" 40
 tap "^Fotos$"
-wait_for "17 arquivos no cartão" 30
+wait_for "DSC00001.JPG, foto" 30 # o mais antigo: a lista chegou inteira
 sleep 3
 shot 6-fotos
 tap "C0002.MP4, vídeo"
