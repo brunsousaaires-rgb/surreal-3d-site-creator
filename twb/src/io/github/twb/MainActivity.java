@@ -14,6 +14,9 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
 import android.view.HapticFeedbackConstants;
@@ -28,6 +31,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import io.github.twb.core.Calibrator;
+import io.github.twb.core.CameraException;
+import io.github.twb.core.Skin;
 import io.github.twb.core.SonyCamera;
 import io.github.twb.core.SonyCard;
 import io.github.twb.core.WhiteMath;
@@ -39,6 +44,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -55,6 +61,9 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
     private static final String NOTIFY = "android.permission.POST_NOTIFICATIONS";
     private static final int ASK_NOTIFY = 2;
     private static final int ASK_CAMERA = 1;
+    /** Pedidos de imagem do celular: 10 + a posição em PICKS. */
+    private static final int ASK_PICK = 10;
+    private static final List<String> PICKS = Arrays.asList("fantasma", "clima");
     /** Miniatura da imagem, para o vidro fosco dos painéis. */
     private static final int GLASS_W = 36;
     private static final int GLASS_H = 80;
@@ -71,6 +80,8 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
     private boolean pageReady;
     private int insetTop;
     private int insetBottom;
+    /** O vídeo de onde saiu o fantasma, para trocar entre o começo e o fim. */
+    private Uri ghostVideo;
     private final ArrayDeque<String> log = new ArrayDeque<String>();
 
     @Override
@@ -171,6 +182,35 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
         if (request != ASK_CAMERA) return;
         if (!cameraAllowed()) onError("Sem a permissão da câmera não dá para medir. Toque aqui para liberar.");
         updateMeter();
+    }
+
+    /** A imagem escolhida é aberta fora da thread principal: um vídeo em 4K demora. */
+    private void keepPicked(final Uri uri, final String what, final boolean end) {
+        final boolean video = Picked.isVideo(this, uri);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String error = null;
+                try {
+                    Picked.keep(MainActivity.this, uri, what, end);
+                } catch (IOException | RuntimeException e) {
+                    log("Imagem escolhida: " + e.getMessage());
+                    error = e instanceof CameraException ? e.getMessage() : "Não consegui abrir esse arquivo.";
+                }
+                send(event("picked", "what", what, "video", video, "end", end, "error", error));
+            }
+        }, "twb-escolhida").start();
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        int i = request - ASK_PICK;
+        if (i < 0 || i >= PICKS.size() || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        String what = PICKS.get(i);
+        boolean video = Picked.isVideo(this, uri);
+        if (what.equals("fantasma")) ghostVideo = video ? uri : null;
+        keepPicked(uri, what, video); // em vídeo, a continuação começa no último quadro
     }
 
     private final Runnable glassTick = new Runnable() {
@@ -297,6 +337,31 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
     public void onCalibrated(Calibrator.Result r, String error) {
         if (r == null) send(event("calibrated", "error", error));
         else send(event("calibrated", "k", r.kelvin, "gm", r.gm));
+    }
+
+    @Override
+    public void onFrame(int n, String error) {
+        send(event("frame", "n", n, "error", error));
+    }
+
+    @Override
+    public void onSkin(Skin s, int n, boolean face, double x, double y, double radius, String error) {
+        if (s == null) send(event("skin", "error", error));
+        else send(event("skin", "n", n, "steps", s.steps, "angle", s.angle, "face", face, "x", x, "y", y, "r", radius));
+    }
+
+    @Override
+    public void onStatus(SonyCamera.Status s, int frame, String error) {
+        if (s == null) send(event("status", "error", error));
+        else {
+            send(event("status", "kelvinMode", s.white.isKelvin(), "k", s.white.kelvin, "gm", s.white.gm, "battery", s.battery, "seconds", s.seconds,
+                    "recording", s.recording == 1, "heat", s.heat, "top", s.shutterTop, "bottom", s.shutterBottom, "iso", s.iso, "n", frame));
+        }
+    }
+
+    @Override
+    public void onSpace(long free) {
+        send(event("space", "free", free));
     }
 
     @Override
@@ -441,6 +506,112 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
             link.calibrate(kelvin, gm);
         }
 
+        /** Pede o próximo quadro da imagem ao vivo: responde com o evento frame, e a imagem fica em vivo/N. */
+        @JavascriptInterface
+        public void frame() {
+            link.frame();
+        }
+
+        @JavascriptInterface
+        public void skin(double line) {
+            link.skin(line);
+        }
+
+        @JavascriptInterface
+        public void status() {
+            link.status();
+        }
+
+        /** Abre a galeria do celular; a resposta é o evento picked, e a imagem fica em escolhida/QUAL. */
+        @JavascriptInterface
+        public void pick(final String what) {
+            final int i = PICKS.indexOf(what);
+            if (i < 0) return;
+            runOnUiThread(new Runnable() {
+                @Override
+                @SuppressWarnings("deprecation") // o substituto exige a biblioteca androidx
+                public void run() {
+                    boolean videos = what.equals("fantasma");
+                    Intent it = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE);
+                    if (videos) it.setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"});
+                    else it.setType("image/*");
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        // O seletor de fotos do Android: mostra só fotos e vídeos, e não pede permissão.
+                        Intent photos = new Intent(MediaStore.ACTION_PICK_IMAGES);
+                        if (!videos) photos.setType("image/*");
+                        try {
+                            startActivityForResult(photos, ASK_PICK + i);
+                            return;
+                        } catch (android.content.ActivityNotFoundException e) {
+                            // cai no seletor de arquivos
+                        }
+                    }
+                    try {
+                        startActivityForResult(it, ASK_PICK + i);
+                    } catch (android.content.ActivityNotFoundException e) {
+                        send(event("picked", "what", what, "error", "Este celular não tem um app para escolher imagens."));
+                    }
+                }
+            });
+        }
+
+        /** O fantasma passa a ser o quadro que está na tela. */
+        @JavascriptInterface
+        public void freeze() {
+            String error = null;
+            try {
+                Picked.write(Picked.file(MainActivity.this, "fantasma"), link.lastFrame());
+            } catch (IOException e) {
+                error = "Não consegui guardar a imagem: " + e.getMessage();
+            }
+            send(event("picked", "what", "fantasma", "live", true, "error", error));
+        }
+
+        /** Troca o quadro do vídeo escolhido para o fantasma: o primeiro ou o último. */
+        @JavascriptInterface
+        public void ghostEnd(final boolean end) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (ghostVideo != null) keepPicked(ghostVideo, "fantasma", end);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void map(final int cols, final int rows, final double top, final double bottom) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    WhiteMath.Light[] m = meter.map(cols, rows, top, bottom);
+                    JSONArray a = new JSONArray();
+                    if (m != null) for (WhiteMath.Light l : m) a.put(l == null ? JSONObject.NULL : event("light", "k", l.kelvin, "gm", l.gm));
+                    send(event("map", "cells", a));
+                }
+            });
+        }
+
+        /** Chama a atenção de longe: o celular está parado ao lado da cena. */
+        @JavascriptInterface
+        @SuppressWarnings("deprecation") // o VibratorManager só existe do Android 12 em diante
+        public void buzz() {
+            Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (v != null && v.hasVibrator()) v.vibrate(VibrationEffect.createWaveform(new long[] {0, 350, 180, 350, 180, 600}, -1));
+        }
+
+        /** Tela quase apagada, para não iluminar a cena nem gastar bateria. */
+        @JavascriptInterface
+        public void dim(final boolean on) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    WindowManager.LayoutParams p = getWindow().getAttributes();
+                    p.screenBrightness = on ? 0.03f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                    getWindow().setAttributes(p);
+                }
+            });
+        }
+
         @JavascriptInterface
         public void save(String key, String value) {
             prefs.edit().putString("ui." + key, value).apply();
@@ -512,8 +683,10 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
             return true;
         }
 
-        /** Miniaturas: camera/ID e previa/ID vêm da ZV-E10; celular/ID, da galeria. */
+        /** Imagens: camera/ID, previa/ID e vivo/N vêm da ZV-E10; celular/ID, da galeria; escolhida/QUAL, do que a pessoa escolheu. */
         private InputStream image(String path) throws IOException {
+            if (path.startsWith("vivo/")) return new ByteArrayInputStream(link.lastFrame());
+            if (path.startsWith("escolhida/")) return PICKS.contains(path.substring(10)) ? new FileInputStream(Picked.file(MainActivity.this, path.substring(10))) : null;
             if (path.startsWith("celular/")) return new ByteArrayInputStream(album.thumb(path.substring(8)));
             boolean preview = path.startsWith("previa/");
             if (!preview && !path.startsWith("camera/")) return null;

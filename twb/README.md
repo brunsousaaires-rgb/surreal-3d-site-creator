@@ -32,6 +32,17 @@ câmera simulada. Se algo falhar, mande o texto de *Câmera → Diagnóstico →
   2 horas). Precisa do relógio da câmera certo. A estrela também pode ser posta ou tirada em cada arquivo.
 - **Repetir esta luz**: o app anota cada mudança de balanço enquanto está conectado e, num arquivo do cartão,
   devolve à câmera o que ela tinha naquela hora. "Talvez" quer dizer que o balanço mudou longe do app.
+- **Ferramentas** (botão na aba Medir):
+  - *Antes de gravar*: bateria, espaço do cartão, balanço, exposição e obturador contra lâmpada piscando em
+    60 Hz. Se a câmera não disser quanto tempo cabe, o app abre o cartão para ver e volta aos ajustes.
+  - *Pele certa*: acha o rosto na imagem ao vivo da ZV-E10 e sugere o G-M. Peles diferentes têm matizes um
+    pouco diferentes, então sem referência o app corrige só 60% do que lê; guardando a cor da pessoa, corrige tudo.
+  - *Mapa da luz*: Kelvin aproximado por área da imagem do celular e qual luz destoa.
+  - *Vigia da luz*: o celular fica parado ao lado da cena e vibra se a luz mudar por mais de 8 segundos.
+  - *Fantasma*: um quadro congelado (da câmera, de uma foto ou de um vídeo do celular) transparente sobre a
+    imagem ao vivo, para repetir o enquadramento.
+  - *Clima de um print*: lê o tom geral de uma imagem e guarda como clima.
+- **Comparar cor** (aba Fotos, em dias com 3 vídeos ou mais): marca os vídeos com a cor longe da dos outros.
 - **Correção à mão**: ajuste no − e no + e toque em *Usar esta correção nas próximas medições*.
 - Enquanto conectado, a câmera grava as fotos só no cartão; ao desconectar pelo app, o destino volta
   ao que era. Se a conexão cair antes, confira o *Destino de salvamento* no menu PC Remoto.

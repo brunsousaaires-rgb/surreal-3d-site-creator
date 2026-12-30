@@ -122,6 +122,8 @@ public final class SonyCard implements Closeable {
     private int sonyThumbs;
     private int sonyThumbFailures;
     public String model = "";
+    /** Espaço livre no cartão, em bytes; -1 = a câmera não disse. */
+    public long free = -1;
     /** Quanto esperar a câmera começar a contar uma pasta. */
     public int folderWaitMs = 60_000;
     /** Espera entre as tentativas de ver o cartão depois de pedir a transferência. */
@@ -229,9 +231,15 @@ public final class SonyCard implements Closeable {
     /** Câmera e cartão (pela capacidade), para a lista guardada no celular. */
     public String identity() throws IOException {
         StringBuilder sb = new StringBuilder(model + "-" + device.serial);
+        free = -1;
         for (int s : storages) {
             PtpIp.Response r = ptp.transaction(OP_GET_STORAGE_INFO, new int[] {s}, null);
-            long capacity = r.code == RC_OK && r.data.length >= 14 ? ByteBuffer.wrap(r.data).order(ByteOrder.LITTLE_ENDIAN).getLong(6) : 0;
+            ByteBuffer b = ByteBuffer.wrap(r.data).order(ByteOrder.LITTLE_ENDIAN);
+            long capacity = r.code == RC_OK && r.data.length >= 14 ? b.getLong(6) : 0;
+            if (r.code == RC_OK && r.data.length >= 22) {
+                long f = b.getLong(14);
+                if (f >= 0 && f <= capacity) free = Math.max(0, free) + f;
+            }
             sb.append('-').append(Long.toHexString(capacity));
         }
         return sb.toString().replaceAll("[^A-Za-z0-9-]", "");

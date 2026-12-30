@@ -436,6 +436,11 @@ class FakeCamera {
 
     /** Folha branca no centro e fundo colorido em volta, com a cor que o balanço atual daria. */
     private byte[] liveView() throws IOException {
+        // Quem testa cria este arquivo para a câmera mostrar uma pessoa. Retrato da NASA, em domínio público (scikit-image).
+        if (verbose && new java.io.File("build/rosto").exists()) {
+            byte[] j = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("test/rosto.jpg"));
+            return new W().n(136, 4).n(j.length, 4).raw(new byte[128]).raw(j).raw(new byte[50]).b();
+        }
         double warm = wb == 0x8012 ? 0.0045 * (1e6 / lightK - 1e6 / kelvin) + 0.006 * (ab - 0xC0) / 4.0 : 0.05;
         double green = 0.028 * ((gm - 0xC0) / 4.0 - lightGm) + 0.00025 * (1e6 / lightK - 1e6 / kelvin);
         double[] c = {Math.exp(warm / 2 - green / 3), Math.exp(green * 2 / 3), Math.exp(-warm / 2 - green / 3)};
@@ -461,7 +466,10 @@ class FakeCamera {
         W w = new W().n(8, 4).n(0, 4);
         w.n(0x5005, 2).n(4, 2).n(1, 1).n(1, 1).n(2, 2).n(wb, 2).n(2, 1);
         w.n(3, 2).n(2, 2).n(4, 2).n(0x8012, 2).n(3, 2).n(2, 2).n(4, 2).n(0x8012, 2); // com a 2ª lista
-        w.n(0xd20d, 2).n(0xffff, 2).n(0, 1).n(1, 1).n(0, 1).str("1/50").n(0, 1);
+        w.n(0xd20d, 2).n(6, 2).n(0, 1).n(1, 1).n(0, 4).n(1 << 16 | 50, 4).n(0, 1);
+        w.n(0xd218, 2).n(1, 2).n(0, 1).n(2, 1).n(0, 1).n(18, 1).n(0, 1);
+        if (!verbose) w.n(0xd24a, 2).n(6, 2).n(0, 1).n(2, 1).n(0, 4).n(5400, 4).n(0, 1);
+        w.n(0xd225, 2).n(0xffff, 2).n(0, 1).n(1, 1).n(0, 1).str("1/50").n(0, 1); // um texto no meio da lista
         w.n(0xd2c1, 2).n(0x4004, 2).n(0, 1).n(1, 1).arr(1, 2).arr(3).n(0, 1);
         w.n(0xd20f, 2).n(4, 2).n(1, 1).n(wb == 0x8012 ? 1 : 0, 1).n(5500, 2).n(kelvin, 2).n(1, 1).n(2500, 2).n(9900, 2).n(100, 2);
         if (!noTint) {

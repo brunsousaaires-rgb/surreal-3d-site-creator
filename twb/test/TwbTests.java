@@ -1,7 +1,9 @@
 import io.github.twb.core.Calibrator;
 import io.github.twb.core.CameraException;
 import io.github.twb.core.CardList;
+import io.github.twb.core.LightMap;
 import io.github.twb.core.PtpIp;
+import io.github.twb.core.Skin;
 import io.github.twb.core.SonyCamera;
 import io.github.twb.core.SonyCard;
 import io.github.twb.core.WhiteMath;
@@ -282,6 +284,96 @@ public class TwbTests {
         Thread.sleep(60);
     }
 
+    static Calibrator.Picture picture(int w, int h, java.util.function.IntBinaryOperator f) {
+        Calibrator.Picture p = new Calibrator.Picture();
+        p.width = w;
+        p.height = h;
+        p.px = new int[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) p.px[y * w + x] = f.applyAsInt(x, y);
+        return p;
+    }
+
+    static int clip(double v) {
+        return (int) Math.max(0, Math.min(255, Math.round(v)));
+    }
+
+    /** Um rosto de cor dada, com a imagem puxada em `gm` casas para o verde e `mired` para o frio. */
+    static double skin(int[] color, double gm, double mired, boolean face) throws Exception {
+        double g = Math.exp(0.028 * gm);
+        double warm = Math.exp(-0.0045 * mired / 2);
+        java.util.Random rnd = new java.util.Random(3);
+        Calibrator.Picture p = picture(640, 360, (x, y) -> {
+            boolean on = Math.hypot((x - 320) / 70.0, (y - 180) / 90.0) < 1;
+            boolean eye = Math.hypot(Math.abs(x - 320) - 28, y - 160) < 9;
+            int[] c = eye ? new int[] {30, 30, 30} : on ? color : new int[] {60, 90, 140};
+            double n = rnd.nextGaussian() * 4;
+            return clip(c[0] * warm + n) << 16 | clip(c[1] * g + n) << 8 | clip(c[2] / warm + n);
+        });
+        return Skin.read(p, 320, face ? 160 : 190, face ? 56 : 0, 30, Skin.LINE).steps;
+    }
+
+    static void skins() throws Exception {
+        System.out.println("Pele certa");
+        int[][] tones = {{194, 150, 130}, {115, 82, 68}, {226, 186, 164}, {84, 58, 47}};
+        for (int[] t : tones) {
+            for (double gm : new double[] {0, 2, -2}) near(skin(t, gm, 0, true), -gm, 0.9, "pele " + t[0] + ", imagem " + gm + " casas verde: devolve");
+        }
+        // Num rosto de verdade a cor da pessoa entra na conta, mas a mudança de uma cena para outra tem de sair certa.
+        java.awt.image.BufferedImage b = javax.imageio.ImageIO.read(new java.io.File("test/rosto.jpg"));
+        int[] real = b.getRGB(0, 0, b.getWidth(), b.getHeight(), null, 0, b.getWidth());
+        double[] at = new double[3];
+        for (int i = 0; i < 3; i++) {
+            double g = Math.exp(0.028 * (i - 1) * 2);
+            Calibrator.Picture p = picture(b.getWidth(), b.getHeight(), (x, y) -> {
+                int v = real[y * b.getWidth() + x];
+                return v & 0xff00ff | clip((v >> 8 & 255) * g) << 8;
+            });
+            at[i] = Skin.read(p, 281, 127, 58, 0, Skin.LINE).steps;
+        }
+        ok(Math.abs(at[1]) < 3, String.format("rosto de verdade: a leitura sem referência fica perto (%.2f casas)", at[1]));
+        near(at[1] - at[0], -2, 0.4, "rosto de verdade: 2 casas mais verde");
+        near(at[2] - at[1], -2, 0.4, "rosto de verdade: mais 2 casas");
+
+        double cold = skin(tones[0], 0, 25, true);
+        double hot = skin(tones[0], 0, -25, true);
+        ok(Math.abs(cold - hot) < 2, String.format("50 mired de diferença mexem pouco no G-M (%.2f e %.2f)", cold, hot));
+        near(skin(tones[1], 2, 0, false), -2, 0.9, "sem rosto: lê a pele do círculo do meio");
+        ok(fails(() -> skin(new int[] {60, 90, 200}, 0, 0, false)).contains("Não achei um rosto"), "sem pele no meio, explica");
+        ok(fails(() -> skin(new int[] {20, 15, 12}, 0, 0, true)).contains("escuro"), "rosto escuro demais, explica");
+    }
+
+    /** Metade da cena com janela, metade com lâmpada; a conta desfaz os ganhos e a matriz do celular. */
+    static void lightMap(WhiteMath.Sensor s) {
+        System.out.println("Mapa da luz");
+        double[] toSrgb = {1.7, -0.5, -0.2, -0.3, 1.6, -0.3, 0.05, -0.55, 1.5};
+        double[] gains = {1.9, 1, 1.7};
+        double[][] at = {{0.33242, 0.34743, 5503}, {0.4476, 0.4074, 2856}}; // D55 e luz A
+        int[] color = new int[2];
+        for (int i = 0; i < 2; i++) {
+            double x = at[i][0];
+            double y = at[i][1];
+            double t = Math.max(0, Math.min(1, (1 / at[i][2] - 1 / s.temp2) / (1 / s.temp1 - 1 / s.temp2)));
+            double[] raw = new double[3];
+            double[] rgb = new double[3];
+            for (int r = 0; r < 3; r++) {
+                double[] xyz = {x / y, 1, (1 - x - y) / y};
+                for (int c = 0; c < 3; c++) raw[r] += (t * s.color1[r * 3 + c] + (1 - t) * s.color2[r * 3 + c]) * xyz[c];
+            }
+            for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) rgb[r] += toSrgb[r * 3 + c] * raw[c] * gains[c];
+            double hi = Math.max(rgb[0], Math.max(rgb[1], rgb[2]));
+            for (int c = 0; c < 3; c++) {
+                double l = Math.max(0, rgb[c] / hi * 0.5);
+                color[i] = color[i] << 8 | clip(255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055));
+            }
+        }
+        Calibrator.Picture p = picture(90, 160, (x, y) -> y < 32 ? 0x030303 : y >= 128 ? 0x20c030 : x < 45 ? color[0] : color[1]);
+        WhiteMath.Light[] m = LightMap.of(p.px, 90, 160, 2, 5, toSrgb, gains, s);
+        ok(m[0] == null && m[1] == null, "área escura fica sem número");
+        near(m[4].kelvin, 5503, 150, "lado da janela");
+        near(m[5].kelvin, 2856, 80, "lado da lâmpada");
+        ok(m[8] == null, "parede verde não vira luz");
+    }
+
     static Calibrator calibrator(SonyCamera c) {
         Calibrator k = new Calibrator(c, jpeg -> {
             java.awt.image.BufferedImage im = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(jpeg));
@@ -333,6 +425,8 @@ public class TwbTests {
         c.apply(4000, 0);
         ok(f.writes.size() == before, "não regrava o que já está certo");
         ok(f.pongs > 0, "responde ao ping");
+        SonyCamera.Status st = c.status();
+        ok(st.battery == 18 && st.shutterTop == 1 && st.shutterBottom == 50 && st.seconds == 5400 && st.shots == -1, "bateria, obturador e tempo de vídeo; o que falta fica sem valor");
         f.locked = true;
         ok(fails(() -> c.apply(5000, 0)).contains("não mudou"), "avisa quando a câmera aceita e não muda");
         f.locked = false;
@@ -411,6 +505,8 @@ public class TwbTests {
             for (int r = 0; r < 3; r++) n[r] = 0.7 * (m[r * 3] * x / y + m[r * 3 + 1] + m[r * 3 + 2] * (1 - x - y) / y);
             near(WhiteMath.fromSensor(s, n).kelvin, lights[i][2], 30, "ida e volta pelo sensor");
         }
+        lightMap(s);
+        skins();
         System.out.println(count + " verificações passaram.");
         System.exit(0);
     }

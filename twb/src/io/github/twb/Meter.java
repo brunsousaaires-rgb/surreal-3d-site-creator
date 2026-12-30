@@ -2,6 +2,7 @@ package io.github.twb;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
 import android.hardware.camera2.CameraAccessException;
@@ -21,6 +22,7 @@ import android.os.SystemClock;
 import android.util.Size;
 import android.view.Surface;
 import android.view.TextureView;
+import io.github.twb.core.LightMap;
 import io.github.twb.core.WhiteMath;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -77,6 +79,8 @@ final class Meter {
     private boolean approx;
     private int unreadable;
     private String lastGains = "";
+    /** Ganhos e matriz do último quadro, para desfazer a cor da imagem no mapa da luz. */
+    private volatile double[][] rendering;
 
     Meter(Context context, TextureView view, Listener listener) {
         this.manager = (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
@@ -317,6 +321,8 @@ final class Meter {
         double blue = v.getBlue();
         if (!(red > 0) || !(green > 0) || !(blue > 0)) return null;
         lastGains = String.format(java.util.Locale.ROOT, "ganhos %.3f/%.3f/%.3f", red, green, blue);
+        double[] toSrgb = matrix(r.get(CaptureResult.COLOR_CORRECTION_TRANSFORM));
+        rendering = toSrgb == null ? null : new double[][] {toSrgb, {red, green, blue}};
         double[] neutral = {green / red, 1, green / blue};
         if (sensor != null) {
             WhiteMath.Light l = WhiteMath.fromSensor(sensor, neutral);
@@ -325,10 +331,9 @@ final class Meter {
                 return l;
             }
         }
-        double[] m = matrix(r.get(CaptureResult.COLOR_CORRECTION_TRANSFORM));
-        if (m == null) return null;
+        if (toSrgb == null) return null;
         approx = true;
-        return WhiteMath.fromRgbMatrix(m, neutral);
+        return WhiteMath.fromRgbMatrix(toSrgb, neutral);
     }
 
     private static WhiteMath.Sensor readSensor(CameraCharacteristics ch) {
@@ -374,6 +379,32 @@ final class Meter {
     }
 
     /** Preenche a tela sem esticar (o app fica sempre em pé; o sensor fica deitado). */
+    /**
+     * A cor da luz em cada área do que está na tela, entre as alturas `top` e `bottom` (0 a 1).
+     * Na thread principal. null = ainda não dá.
+     */
+    WhiteMath.Light[] map(int cols, int rows, double top, double bottom) {
+        double[][] r = rendering;
+        if (r == null || size == null || session == null || !view.isAvailable()) return null;
+        // getBitmap ignora o corte do fit(): vem o quadro inteiro da câmera, espremido no tamanho pedido.
+        int w = 120;
+        int h = w * size.getWidth() / size.getHeight();
+        Bitmap b = view.getBitmap(w, h);
+        if (b == null) return null;
+        double scale = Math.max((double) view.getWidth() / size.getHeight(), (double) view.getHeight() / size.getWidth());
+        double fx = view.getWidth() / (size.getHeight() * scale);
+        double fy = view.getHeight() / (size.getWidth() * scale);
+        int x = (int) (w * (1 - fx) / 2);
+        int y = (int) (h * ((1 - fy) / 2 + fy * top));
+        int cw = Math.min(w - x, (int) (w * fx));
+        int ch = Math.min(h - y, (int) (h * fy * (bottom - top)));
+        if (cw < cols * 4 || ch < rows * 4) return null;
+        int[] px = new int[cw * ch];
+        b.getPixels(px, 0, cw, x, y, cw, ch);
+        b.recycle();
+        return LightMap.of(px, cw, ch, cols, rows, r[0], r[1], sensor);
+    }
+
     private void fit() {
         if (size == null || view.getWidth() == 0) return;
         float vw = view.getWidth();

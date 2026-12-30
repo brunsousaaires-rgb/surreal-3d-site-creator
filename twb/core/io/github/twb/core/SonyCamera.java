@@ -67,6 +67,22 @@ public final class SonyCamera implements Closeable {
         }
     }
 
+    /** O que a câmera conta sobre si mesma; -1 = não informou. */
+    public static final class Status {
+        public White white;
+        public int battery = -1;
+        public long shots = -1;
+        /** Quanto ainda dá para gravar de vídeo, em segundos. */
+        public long seconds = -1;
+        public int recording = -1;
+        /** 0 = normal, 1 = esquentando, 2 = quente demais. */
+        public int heat = -1;
+        /** Obturador em fração de segundo: 1/60 = {1, 60}. */
+        public int shutterTop = -1;
+        public int shutterBottom = -1;
+        public long iso = -1;
+    }
+
     private final PtpIp ptp;
     private final Log log;
     private DeviceInfo device;
@@ -210,9 +226,44 @@ public final class SonyCamera implements Closeable {
                 + ". Confira se ela não está em Auto inteligente, gravando ou com um menu aberto.");
     }
 
+    private static long number(Map<Integer, SonyProps.Prop> props, int code) {
+        SonyProps.Prop p = props.get(code);
+        return p == null || !p.numeric ? -1 : p.value;
+    }
+
+    /** Códigos conforme o libgphoto2. O registro leva o que veio, para conferir com esta câmera. */
+    public Status status() throws IOException {
+        Map<Integer, SonyProps.Prop> props = props();
+        Status s = new Status();
+        s.white = white(props);
+        StringBuilder sb = new StringBuilder("Estado:");
+        for (int code : new int[] {0xD218, 0xD20E, 0xD249, 0xD24A, 0xD21D, 0xD251, 0xD20D, 0xD21E, 0x5007}) {
+            SonyProps.Prop p = props.get(code);
+            sb.append(String.format(" %04X=%s", code, p == null ? "-" : p.numeric ? String.valueOf(p.value) : "texto"));
+        }
+        log.log(sb.toString());
+        long b = number(props, 0xD218);
+        if (b >= 0 && b <= 100) s.battery = (int) b;
+        s.shots = number(props, 0xD249);
+        s.seconds = number(props, 0xD24A);
+        s.recording = (int) number(props, 0xD21D);
+        s.heat = (int) number(props, 0xD251);
+        long t = number(props, 0xD20D);
+        if (t > 0 && (t & 0xffff) != 0 && t >> 16 != 0) {
+            s.shutterTop = (int) (t >> 16 & 0xffff);
+            s.shutterBottom = (int) (t & 0xffff);
+        }
+        long iso = number(props, 0xD21E);
+        if (iso > 0 && (iso & 0xffffff) != 0xffffff) s.iso = iso & 0xffffff;
+        return s;
+    }
+
     /** Lê o balanço que está na câmera agora. */
     public White read() throws IOException {
-        Map<Integer, SonyProps.Prop> props = props();
+        return white(props());
+    }
+
+    private static White white(Map<Integer, SonyProps.Prop> props) {
         White w = new White();
         SonyProps.Prop mode = props.get(P_WHITE_BALANCE);
         SonyProps.Prop k = props.get(P_COLOR_TEMP);

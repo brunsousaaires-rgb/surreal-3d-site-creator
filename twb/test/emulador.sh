@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 APK="$1" OUT="$2"
 mkdir -p "$OUT"
 
+rm -f build/rosto build/derrubar
 java -cp build/test FakeCamera > "$OUT/camera.txt" 2>&1 &
 FAKE=$!
 finish() {
@@ -137,6 +138,62 @@ echo "  clima: de $ANTES K para $DEPOIS K"
 if [ "$DEPOIS" -le "$ANTES" ]; then echo "FALHOU: o clima quente não subiu o Kelvin"; exit 1; fi
 shot 5-clima
 tap "^Neutro$"
+
+# As ferramentas. O rosto é um retrato em domínio público que a câmera simulada passa a mostrar.
+touch build/rosto
+tap "^Ferramentas$"
+shot 9-ferramentas
+tap "^Pele certa"
+wait_for "^Ler a pele$"
+sleep 4
+shot 9-pele-ao-vivo
+tap "^Ler a pele$"
+wait_for "^A pele" 30
+if where "Não vi um rosto" > /dev/null; then echo "FALHOU: não achou o rosto"; shot 9-pele; exit 1; fi
+shot 9-pele
+tap "^Fechar$"
+tap "^Ferramentas$"
+tap "^Antes de gravar"
+wait_for "1,1 GB livres" 40 # abriu o cartão e voltou
+wait_for "18%"
+wait_for "1/50"
+shot 9-conferir
+tap "^Pronto$"
+tap "^Ferramentas$"
+tap "^Fantasma"
+sleep 4
+tap "^Congelar agora$"
+wait_for "Força do fantasma"
+tap "^Do celular$"
+sleep 4
+shot 9-seletor
+tap "Video taken|Vídeo feito|C0002"
+wait_for "^Fim do vídeo$" 30
+sleep 2
+tap "^Começo do vídeo$"
+sleep 2
+shot 9-fantasma
+tap "^Fechar$"
+tap "^Ferramentas$"
+tap "^Clima de um print"
+tap "^Escolher o print$"
+sleep 4
+tap "Photo taken|Foto tirada|DSC00014"
+wait_for "^O tom é|cor neutra|escura ou colorida" 30
+shot 9-clima-de-print
+tap "^Fechar$"
+tap "^Ferramentas$"
+tap "^Mapa da luz"
+wait_for "^A luz|escuro ou colorido demais"
+shot 9-mapa
+tap "^Fechar o mapa$"
+tap "^Ferramentas$"
+tap "^Vigia da luz"
+wait_for "^De olho na luz$"
+sleep 3
+shot 9-vigia
+tap "^Parar de vigiar$"
+rm build/rosto
 
 # Fecha e abre de novo: o cartão já é conhecido, então só confere alguns arquivos em vez de ler os 23.
 adb shell am force-stop io.github.twb

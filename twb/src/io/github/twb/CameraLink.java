@@ -22,8 +22,10 @@ import io.github.twb.core.Calibrator;
 import io.github.twb.core.CameraException;
 import io.github.twb.core.CardList;
 import io.github.twb.core.PtpIp;
+import io.github.twb.core.Skin;
 import io.github.twb.core.SonyCamera;
 import io.github.twb.core.SonyCard;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -77,6 +79,17 @@ final class CameraLink {
         void onApplied(int id, SonyCamera.White white, String error);
 
         void onCalibrated(Calibrator.Result result, String error);
+
+        /** Chegou o quadro nº n da imagem ao vivo (veja lastFrame); 0 = não veio. */
+        void onFrame(int n, String error);
+
+        /** A pele lida no quadro n; face null = leu o círculo do meio. x, y e raio são frações da largura e da altura. */
+        void onSkin(Skin skin, int n, boolean face, double x, double y, double radius, String error);
+
+        void onStatus(SonyCamera.Status status, int frame, String error);
+
+        /** Espaço livre no cartão, em bytes; -1 = não deu para saber. */
+        void onSpace(long free);
 
         void log(String line);
     }
@@ -948,6 +961,150 @@ final class CameraLink {
         if (camera != null ? camera.isClosed() : card == null && !controlRefused) lost(reason(e));
     }
 
+    // ---- a imagem ao vivo da câmera ----
+
+    private volatile byte[] frame = {};
+    private int frames;
+    private long framesSince;
+    private int faceTurns;
+
+    byte[] lastFrame() {
+        return frame;
+    }
+
+    private int keep(byte[] jpeg) {
+        frame = jpeg;
+        return ++frames;
+    }
+
+    /** Um quadro por pedido: a tela só pede o próximo quando mostrou este, e assim nunca acumula atraso. */
+    void frame() {
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (!foreground) {
+                    listener.onFrame(0, null);
+                    return;
+                }
+                try {
+                    int n = keep(live().liveFrame());
+                    if (n % 100 == 0) {
+                        long now = System.nanoTime();
+                        if (framesSince != 0) listener.log(String.format(java.util.Locale.ROOT, "Imagem ao vivo: %.1f por segundo, %d KB cada", 1e11 / (now - framesSince), frame.length / 1024));
+                        framesSince = now;
+                    }
+                    listener.onFrame(n, null);
+                } catch (IOException | RuntimeException e) {
+                    framesSince = 0;
+                    listener.onFrame(0, e.getMessage());
+                    dropped(e);
+                }
+            }
+        });
+    }
+
+    private SonyCamera live() throws IOException {
+        if (transferring) throw new CameraException("Espere a transferência terminar.");
+        return needControl();
+    }
+
+    /** Lê a pele em alguns quadros e fica com a leitura do meio. */
+    void skin(final double line) {
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    SonyCamera c = live();
+                    List<Skin> reads = new ArrayList<Skin>();
+                    Face shown = null;
+                    CameraException why = null;
+                    Bitmap plain = null;
+                    for (int i = 0; i < 7 && reads.size() < 3; i++) {
+                        if (i > 0) pause(120);
+                        byte[] j = c.liveFrame();
+                        plain = BitmapFactory.decodeByteArray(j, 0, j.length);
+                        if (plain == null) continue;
+                        Face f = Face.find(plain, faceTurns);
+                        if (f == null) continue;
+                        faceTurns = f.turns;
+                        shown = f;
+                        try {
+                            reads.add(Skin.read(picture(f.picture), f.x, f.y, f.eyes, 0, line));
+                        } catch (CameraException e) {
+                            why = e;
+                        }
+                    }
+                    if (plain == null) throw new CameraException("Não entendi a imagem ao vivo da câmera.");
+                    if (reads.isEmpty() && why != null) throw why;
+                    Bitmap b = shown == null ? plain : shown.picture;
+                    double w = b.getWidth();
+                    double h = b.getHeight();
+                    double r = shown == null ? 0.13 * Math.min(w, h) : 1.7 * shown.eyes;
+                    double x = shown == null ? w / 2 : shown.x;
+                    double y = shown == null ? h / 2 : shown.y + 0.35 * shown.eyes;
+                    if (shown == null) reads.add(Skin.read(picture(b), x, y, 0, r, line));
+                    Skin s = Skin.median(reads);
+                    ByteArrayOutputStream o = new ByteArrayOutputStream(100_000);
+                    b.compress(Bitmap.CompressFormat.JPEG, 90, o);
+                    listener.log(String.format(java.util.Locale.ROOT, "Pele: %s, %d leituras, ângulo %.1f°, %+.2f casas (linha %.1f°)", shown == null ? "sem rosto, meio da imagem" : "rosto, volta " + shown.turns, reads.size(), s.angle, s.steps, line));
+                    listener.onSkin(s, keep(o.toByteArray()), shown != null, x / w, y / h, r / w, null);
+                } catch (IOException | RuntimeException e) {
+                    listener.log("Pele: " + e.getMessage());
+                    listener.onSkin(null, 0, false, 0, 0, 0, e.getMessage());
+                    dropped(e);
+                }
+            }
+        });
+    }
+
+    /** Tudo que a câmera conta antes de gravar; o espaço do cartão só aparece abrindo o cartão. */
+    void status() {
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                SonyCamera.Status s;
+                try {
+                    s = live().status();
+                    int n = 0;
+                    try {
+                        n = keep(camera.liveFrame());
+                    } catch (CameraException e) {
+                        listener.log("Conferência sem imagem: " + e.getMessage());
+                    }
+                    listener.onStatus(s, n, null);
+                } catch (IOException | RuntimeException e) {
+                    listener.onStatus(null, 0, e.getMessage());
+                    dropped(e);
+                    return;
+                }
+                if (s.seconds > 0 && s.seconds < 864_000 || s.recording == 1) return; // gravando: não tira a câmera do lugar
+                long free = -1;
+                try {
+                    SonyCard c = needCard();
+                    c.identity();
+                    free = c.free;
+                } catch (IOException | RuntimeException e) {
+                    listener.log("Espaço do cartão: " + e.getMessage());
+                }
+                listener.onSpace(free);
+                try {
+                    needControl(); // com o cartão aberto a câmera não grava
+                } catch (IOException | RuntimeException e) {
+                    dropped(e);
+                }
+            }
+        });
+    }
+
+    private static Calibrator.Picture picture(Bitmap b) {
+        Calibrator.Picture p = new Calibrator.Picture();
+        p.width = b.getWidth();
+        p.height = b.getHeight();
+        p.px = new int[p.width * p.height];
+        b.getPixels(p.px, 0, p.width, 0, 0, p.width, p.height);
+        return p;
+    }
+
     /** Acha o branco da folha na imagem da própria câmera, partindo do que o celular mediu. */
     void calibrate(final int kelvin, final double gm) {
         io.execute(new Runnable() {
@@ -974,11 +1131,7 @@ final class CameraLink {
         public Calibrator.Picture open(byte[] jpeg) throws IOException {
             Bitmap b = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
             if (b == null) throw new CameraException("Não entendi a imagem ao vivo da câmera.");
-            Calibrator.Picture p = new Calibrator.Picture();
-            p.width = b.getWidth();
-            p.height = b.getHeight();
-            p.px = new int[p.width * p.height];
-            b.getPixels(p.px, 0, p.width, 0, 0, p.width, p.height);
+            Calibrator.Picture p = picture(b);
             b.recycle();
             return p;
         }

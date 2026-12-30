@@ -23,6 +23,13 @@
   <symbol id="i-menos" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-editar" viewBox="0 0 24 24"><path d="M5 19h3.5L19 8.5 15.5 5 5 15.5Z"/></symbol>
   <symbol id="i-estrela" viewBox="0 0 24 24"><path d="m12 4 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8Z" style="fill:var(--cheio,none)"/></symbol>
+  <symbol id="i-ferramentas" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="6" height="6" rx="1.8"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.8"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.8"/><path d="M16.5 13.5v6M13.5 16.5h6"/></symbol>
+  <symbol id="i-conferir" viewBox="0 0 24 24"><path d="m4.5 7 1.7 1.7L9.4 5.5M4.5 16l1.7 1.7 3.2-3.2M13 7.5h6.5M13 16.5h6.5"/></symbol>
+  <symbol id="i-pele" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M9.2 10v.4M14.8 10v.4M8.8 14.4a4.2 4.2 0 0 0 6.4 0"/></symbol>
+  <symbol id="i-mapa" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="15" rx="2.5"/><path d="M9.3 4.5v15M14.7 4.5v15M4 12h16"/></symbol>
+  <symbol id="i-vigia" viewBox="0 0 24 24"><path d="M3.5 12S6.7 6.5 12 6.5 20.5 12 20.5 12 17.3 17.5 12 17.5 3.5 12 3.5 12Z"/><circle cx="12" cy="12" r="2.4"/></symbol>
+  <symbol id="i-fantasma" viewBox="0 0 24 24"><rect x="4" y="4" width="11.5" height="11.5" rx="2.4"/><path d="M9 20h8.6a2.4 2.4 0 0 0 2.4-2.4V9" stroke-dasharray="2.4 3"/></symbol>
+  <symbol id="i-reels" viewBox="0 0 24 24"><path d="M12 4.2c3 3.4 5.5 6.2 5.5 9.3a5.5 5.5 0 0 1-11 0c0-3.1 2.5-5.9 5.5-9.3Z"/><path d="M9.6 14a2.5 2.5 0 0 0 2.4 2.4"/></symbol>
   <symbol id="i-aviso" viewBox="0 0 24 24"><path d="M12 7v6.5M12 17v.2"/><circle cx="12" cy="12" r="9"/></symbol>
 </svg>
 
@@ -40,6 +47,10 @@
     <button type="button">Cancelar</button>
   </div>
   <div id="toque" role="status" hidden><span></span><button type="button">Desfazer</button></div>
+  <div id="mapa" hidden>
+    <div class="vidro"><p role="status"></p><button type="button">Fechar o mapa</button></div>
+    <div id="areas"></div>
+  </div>
   <section id="ao-vivo">
     <div class="climas" role="group" aria-label="Clima"></div>
     <div class="vidro leitura">
@@ -52,8 +63,9 @@
       </dl>
     </div>
     <div class="disparos">
-      <button type="button" class="take"><i><svg><use href="#i-estrela"/></svg></i><span>Take bom</span></button>
+      <button type="button" class="redondo take"><i><svg><use href="#i-estrela"/></svg></i><span>Take bom</span></button>
       <button id="disparo" type="button" aria-label="Medir a luz"><i></i></button>
+      <button type="button" class="redondo" data-ferramentas><i><svg><use href="#i-ferramentas"/></svg></i><span>Ferramentas</span></button>
     </div>
   </section>
 
@@ -80,9 +92,10 @@
       <button id="lembrar" type="button" hidden>Usar esta correção nas próximas medições</button>
     </div>
     <div class="acoes">
-      <button id="de-novo" type="button" class="botao">Medir de novo</button>
+      <button id="de-novo" type="button" class="botao" aria-label="Medir de novo">De novo</button>
       <button id="salvar" type="button" class="botao cheio">Salvar</button>
-      <button type="button" class="take" aria-label="Take bom"><i><svg><use href="#i-estrela"/></svg></i></button>
+      <button type="button" class="redondo" data-ferramentas aria-label="Ferramentas"><i><svg><use href="#i-ferramentas"/></svg></i></button>
+      <button type="button" class="redondo take" aria-label="Take bom"><i><svg><use href="#i-estrela"/></svg></i></button>
     </div>
   </section>
 </main>
@@ -185,6 +198,51 @@
   <button id="visor-baixar" type="button" class="botao cheio"></button>
 </div>
 
+<div id="ferramentas" hidden>
+  <div class="vidro">
+    <h2>Ferramentas</h2>
+    <ul>
+      <li><button type="button" data-abre="conferir"><svg><use href="#i-conferir"/></svg><span><b>Antes de gravar</b> Bateria, cartão, balanço e exposição</span></button></li>
+      <li><button type="button" data-abre="pele"><svg><use href="#i-pele"/></svg><span><b>Pele certa</b> Tira o verde ou o magenta do rosto</span></button></li>
+      <li><button type="button" data-abre="mapa"><svg><use href="#i-mapa"/></svg><span><b>Mapa da luz</b> Mostra qual lâmpada atrapalha a cor</span></button></li>
+      <li><button type="button" data-abre="vigia"><svg><use href="#i-vigia"/></svg><span><b>Vigia da luz</b> Vibra se a luz mudar</span></button></li>
+      <li><button type="button" data-abre="fantasma"><svg><use href="#i-fantasma"/></svg><span><b>Fantasma</b> Repete o mesmo enquadramento</span></button></li>
+      <li><button type="button" data-abre="reels"><svg><use href="#i-reels"/></svg><span><b>Clima de um print</b> Copia o tom de um Reels</span></button></li>
+    </ul>
+  </div>
+</div>
+
+<div id="painel" role="dialog" hidden>
+  <header><h2></h2><button id="painel-fechar" type="button" aria-label="Fechar"><svg><use href="#i-fechar"/></svg></button></header>
+  <figure id="cena"><div><img id="cena-vivo" alt=""><img id="cena-fantasma" alt=""><i id="rosto"></i></div><p></p></figure>
+  <ul id="conferencia"></ul>
+  <p id="painel-texto" role="status"></p>
+  <section id="fantasma-ajustes">
+    <div class="troca" id="ponta">
+      <i class="pilula"></i>
+      <button type="button" data-ponta="comeco">Começo do vídeo</button>
+      <button type="button" data-ponta="fim">Fim do vídeo</button>
+    </div>
+    <label>Força do fantasma <input id="forca" type="range" min="10" max="90" step="5"></label>
+  </section>
+  <button id="painel-c" type="button"></button>
+  <div class="acoes">
+    <button id="painel-a" type="button" class="botao"></button>
+    <button id="painel-b" type="button" class="botao cheio"></button>
+  </div>
+</div>
+
+<div id="vigia" role="dialog" hidden>
+  <h2></h2>
+  <div class="valor"><b></b><span>K</span></div>
+  <p role="status"></p>
+  <div class="acoes">
+    <button id="vigia-nao" type="button" class="botao">Deixar assim</button>
+    <button id="vigia-sim" type="button" class="botao cheio">Atualizar</button>
+  </div>
+  <button id="vigia-fim" type="button" class="botao">Parar de vigiar</button>
+</div>
+
 <div id="folha" hidden>
   <form class="vidro">
     <h2></h2>
@@ -202,6 +260,7 @@
   </form>
 </div>
 <script src="app.js"></script>
+<script src="ferramentas.js"></script>
 <script>
 // Sintaxe antiga de propósito: roda até no WebView que não entende o app.js.
 if (!window.TWB) document.body.innerHTML = '<p style="padding:120px 28px;font-size:18px">O TWB precisa do Android System WebView atualizado. Abra a Play Store, procure por “Android System WebView” e toque em Atualizar.</p>'

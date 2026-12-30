@@ -406,14 +406,15 @@ function escolheFolha(tipo) {
   for (const b of document.querySelectorAll('[data-folha]')) b.setAttribute('aria-pressed', b.dataset.folha === tipo)
   pilula('#folha-tipo', tipo === 'clima' ? 1 : 0)
 }
-function abreFolha(salvo) {
+/** @param novo um clima lido de uma imagem, que não veio do resultado na tela */
+function abreFolha(salvo, novo) {
   editando = salvo
   const r = st.res
-  const clima = salvo ? 'mired' in salvo && salvo : r.fixo ? null : diferenca(r)
+  const clima = novo || (salvo ? 'mired' in salvo && salvo : r.fixo ? null : diferenca(r))
   // Guardar o clima só faz sentido se o resultado estiver diferente do neutro.
-  $('#folha-tipo').hidden = !!salvo || !clima || descreve(clima) === descreve(CLIMAS[0])
+  $('#folha-tipo').hidden = !!salvo || !!novo || !clima || descreve(clima) === descreve(CLIMAS[0])
   folha.clima = clima
-  escolheFolha(salvo ? (clima ? 'clima' : 'fixo') : 'fixo')
+  escolheFolha(novo || (salvo && clima) ? 'clima' : 'fixo')
   $('#nome').value = salvo ? salvo.nome : ''
   $('#folha-nao').textContent = salvo ? 'Excluir' : 'Cancelar'
   $('#folha').hidden = false
@@ -599,6 +600,7 @@ function pedeMinis() {
       .map((id) => [longe(id), id])
       .sort((a, b) => a[0] - b[0]) // primeiro o que está na tela
       .map((x) => x[1])
+    for (const id of fiscal.faltam) if (!fo.visiveis.has(id) && !fo.itens.get(id)?.mini) ids.push(id)
     if (ids.length) Native.thumbs(JSON.stringify(ids))
   }, 90)
 }
@@ -617,10 +619,12 @@ function pintaMini(c) {
   const tem = !i.local && fo.baixados.has(chave(i))
   const sim = fo.escolhidos.has(i.id)
   const bom = ehBom(i)
+  const nota = fiscal.notas.get(i.id)
+  c.classList.toggle('torta', !!nota)
   c.classList.toggle('baixada', tem)
   c.classList.toggle('boa', bom)
   c.classList.toggle('escolhida', sim)
-  c.querySelector('.ver').setAttribute('aria-label', `${i.name}, ${{ foto: 'foto', raw: 'foto RAW', video: 'vídeo' }[i.kind]}, ${fmtTam(i.size)}${bom ? ', take bom' : ''}${tem ? ', já no celular' : ''}`)
+  c.querySelector('.ver').setAttribute('aria-label', `${i.name}, ${{ foto: 'foto', raw: 'foto RAW', video: 'vídeo' }[i.kind]}, ${fmtTam(i.size)}${bom ? ', take bom' : ''}${nota ? `, ${nota} que os outros` : ''}${tem ? ', já no celular' : ''}`)
   c.querySelector('.marca')?.setAttribute('aria-pressed', sim)
 }
 
@@ -639,7 +643,7 @@ function preenche(c) {
   const i = c.item
   c.innerHTML =
     `<button type="button" class="ver"><svg><use href="#i-${i.kind === 'video' ? 'video' : 'fotos'}"/></svg><img alt="" decoding="async"></button>` +
-    `<small>${i.kind === 'video' ? '<svg><use href="#i-video"/></svg>Vídeo' : i.kind === 'raw' ? 'RAW' : ''}</small><svg class="bom"><use href="#i-estrela"/></svg>` +
+    `<small>${i.kind === 'video' ? '<svg><use href="#i-video"/></svg>Vídeo' : i.kind === 'raw' ? 'RAW' : ''}</small><svg class="bom"><use href="#i-estrela"/></svg><svg class="cor"><use href="#i-reels"/></svg>` +
     (i.local ? '' : '<svg class="tem"><use href="#i-ok"/></svg><button type="button" class="marca"><i><svg><use href="#i-ok"/></svg></i></button>')
   if (!i.local) c.querySelector('.marca').setAttribute('aria-label', `Escolher ${i.name}`)
   pintaMini(c)
@@ -655,10 +659,11 @@ function encaixa(i) {
   if (s?.dataset.dia !== dia) {
     const novo = document.createElement('section')
     novo.dataset.dia = dia
-    novo.innerHTML = `<header><h2>${fmtDia(dia)}</h2>${i.local ? '' : '<button type="button" data-escolhe-dia>Escolher o dia</button>'}</header><div class="minis"></div>`
+    novo.innerHTML = `<header><h2>${fmtDia(dia)}</h2>${i.local ? '' : '<button type="button" data-compara hidden>Comparar cor</button><button type="button" data-escolhe-dia>Escolher o dia</button>'}</header><div class="minis"></div>`
     g.insertBefore(novo, s || null)
     s = novo
   }
+  if (!i.local && i.kind === 'video' && (s.videos = (s.videos || 0) + 1) === 3) s.querySelector('[data-compara]').hidden = false
   const minis = s.lastChild
   const antes = (c) => c.item.date > i.date || (c.item.date === i.date && c.item.name > i.name)
   let c = minis.lastChild
@@ -673,6 +678,7 @@ function montaGaleria() {
   fo.celulas.clear()
   $('#galeria').replaceChildren()
   for (const i of [...lista().values()].sort((a, b) => (a.date < b.date ? 1 : -1))) encaixa(i)
+  pintaFiscal()
   pintaFotos()
 }
 
@@ -783,7 +789,7 @@ function abreVisor(i) {
   const d = i.date
   $('#visor figure svg').style.display = i.kind === 'video' ? '' : 'none'
   $('#visor b').textContent = i.name
-  $('#visor span').textContent = [fmtTam(i.size), fmtDia(d) + (d.length >= 13 ? `, ${d.slice(9, 11)}:${d.slice(11, 13)}` : '')].join(' · ')
+  $('#visor span').textContent = [fmtTam(i.size), fmtDia(d) + (d.length >= 13 ? `, ${d.slice(9, 11)}:${d.slice(11, 13)}` : ''), fiscal.notas.get(i.id)].filter(Boolean).join(' · ')
   pintaVisor()
   $('#visor').hidden = false
   if (i.kind === 'foto' && !fo.indo) Native.preview(i.id)
@@ -822,6 +828,7 @@ function rolou() {
 }
 
 function vai(tab) {
+  if (tab !== 'medir') fechaMapa()
   const mudou = st.tab !== tab
   st.tab = tab
   document.body.dataset.tab = tab
@@ -850,6 +857,7 @@ const eventos = {
   },
   live(e) {
     st.vivo = e
+    olhaLuz(e)
     $('#aviso-medir').hidden = true
     if (st.res) return
     const v = corrige(e.k, e.gm)
@@ -899,6 +907,7 @@ const eventos = {
       st.emUso = null
     }
     if (state === 'off') {
+      if (painel.qual && painel.qual !== 'reels') fechaPainel()
       fo.estado = ''
       fo.itens.clear()
       fo.escolhidos.clear()
@@ -945,6 +954,9 @@ const eventos = {
   },
   files({ items, first }) {
     if (first) {
+      fiscal.dia = ''
+      fiscal.faltam.clear()
+      fiscal.notas.clear()
       fo.itens.clear()
       fo.escolhidos.clear()
       if (fo.onde === 'camera') montaGaleria()
@@ -959,6 +971,7 @@ const eventos = {
     const i = fo.itens.get(id)
     if (!i) return
     i.mini = ok ? 'ok' : 'nao'
+    if (fiscal.faltam.has(id)) leTom(id)
     const c = fo.celulas.get(id)
     if (c) pintaMini(c)
   },
@@ -1030,6 +1043,7 @@ window.TWB = {
   /** Botão Voltar do Android; devolve false quando não há o que fechar. */
   back() {
     if (!$('#folha').hidden) fechaFolha()
+    else if (fechaFerramenta()) return true
     else if (!$('#visor').hidden) fechaVisor()
     else if (st.tab === 'fotos' && fo.escolhidos.size) escolhe([...fo.escolhidos], false)
     else if (st.tab !== 'medir') vai('medir')
@@ -1099,8 +1113,10 @@ $('#folha form').onsubmit = (e) => {
   else if (folha.tipo === 'clima') {
     const c = { id: Date.now(), nome, mired: folha.clima.mired, gm: folha.clima.gm }
     st.climas.push(c)
-    st.clima = c.id // o resultado na tela já é ele
-    guardar('clima', st.clima)
+    if (painel.qual) {
+      fechaPainel()
+      escolheClima(c.id)
+    } else guardar('clima', (st.clima = c.id)) // o resultado na tela já é ele
   } else st.salvos.unshift({ id: Date.now(), nome, k: st.res.k, gm: st.res.gm })
   guardar('salvos', st.salvos)
   guardar('climas', st.climas)
@@ -1156,6 +1172,8 @@ $('#fotos-aviso button').onclick = () => {
   $('#cam-msg').textContent = st.dica = 'Prepare a câmera como está logo abaixo, digite a senha e conecte.'
 }
 $('#galeria').onclick = (e) => {
+  const cor = e.target.closest('[data-compara]')
+  if (cor) return comparaCor(cor.closest('section').dataset.dia)
   const dia = e.target.closest('[data-escolhe-dia]')
   if (dia) {
     const ids = [...dia.closest('section').querySelectorAll('.mini')].map((c) => c.item.id)
