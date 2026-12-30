@@ -190,6 +190,7 @@ public class TwbTests {
             f.add(0x40000 + i, 0x3801, String.format("C%04dT01.JPG", i), day, b);
         }
         java.io.File dir = java.nio.file.Files.createTempDirectory("twb").toFile();
+        folders(f, dir);
         StringBuilder log = new StringBuilder();
         for (boolean byFormat : new boolean[] {true, false}) {
             f.byFormat = byFormat;
@@ -247,23 +248,48 @@ public class TwbTests {
         c.close();
     }
 
+    /** Pastas inteiras num pedido só; e, se a câmera se atrapalhar, a volta ao um a um. */
+    static void folders(FakeCamera f, java.io.File dir) throws Exception {
+        java.util.Set<String> all = new java.util.HashSet<>();
+        for (String mode : new String[] {"ok", "erro", "errado", "nada"}) {
+            f.bulk = mode;
+            StringBuilder log = new StringBuilder();
+            SonyCard c = openCard(f);
+            CardList l = new CardList(new java.io.File(dir, "pasta-" + mode), log::append);
+            l.open(c);
+            f.infos = 0;
+            java.util.List<String> names = read(l, c, "", true);
+            if (mode.equals("ok")) {
+                all.addAll(names);
+                ok(names.size() == 1000 && all.size() == 1000 && f.infos == 3, "por pastas: 1200 itens com " + f.infos + " perguntas");
+            } else ok(names.size() == 1000 && all.equals(new java.util.HashSet<>(names)) && f.infos == 1200, "pasta com resposta '" + mode + "': volta ao um a um");
+            f.infos = 0;
+            ok(new CardList(new java.io.File(dir, "pasta-" + mode), log::append).open(c).size() == 1000 && !log.toString().contains("não é o mesmo"), "e guarda igual");
+            c.close();
+        }
+        f.bulk = "trava";
+        StringBuilder log = new StringBuilder();
+        SonyCard c = openCard(f);
+        CardList l = new CardList(new java.io.File(dir, "trava"), log::append);
+        l.open(c);
+        c.folderWaitMs = 300;
+        ok(fails(() -> l.more(c, "", 12)).contains("caiu") && c.isClosed(), "pasta que trava a câmera: desiste");
+        SonyCard d = openCard(f);
+        l.open(d);
+        ok(l.more(d, "", 12).size() > 0 && !d.isClosed(), "e não tenta de novo na próxima conexão");
+        d.close();
+        f.bulk = null;
+        Thread.sleep(60);
+    }
+
     static Calibrator calibrator(SonyCamera c) {
         Calibrator k = new Calibrator(c, jpeg -> {
             java.awt.image.BufferedImage im = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(jpeg));
-            int n = 0;
-            double[] s = new double[3];
-            double sq = 0;
-            for (int y = im.getHeight() * 2 / 5; y < im.getHeight() * 3 / 5; y++) {
-                for (int x = im.getWidth() * 2 / 5; x < im.getWidth() * 3 / 5; x++, n++) {
-                    int v = im.getRGB(x, y);
-                    s[0] += v >> 16 & 255;
-                    s[1] += v >> 8 & 255;
-                    s[2] += v & 255;
-                    sq += (v >> 8 & 255) * (v >> 8 & 255);
-                }
-            }
-            double g = s[1] / n;
-            return new double[] {s[0] / n, g, s[2] / n, Math.sqrt(Math.max(0, sq / n - g * g))};
+            Calibrator.Picture p = new Calibrator.Picture();
+            p.width = im.getWidth();
+            p.height = im.getHeight();
+            p.px = im.getRGB(0, 0, p.width, p.height, null, 0, p.width);
+            return p;
         }, l -> {});
         k.settleMs = 60;
         return k;
@@ -322,7 +348,18 @@ public class TwbTests {
         f.paper = 252;
         ok(fails(() -> calibrator(c).run(4000, 0)).contains("estourada"), "avisa folha estourada");
         ok(f.kelvin == 4000 && f.gm == 0xC0, "se a calibração falha, volta ao balanço de antes");
+        f.paper = 40;
+        f.lightK = 4300;
+        f.lightGm = -1;
+        Calibrator.Result dark = calibrator(c).run(5000, 0);
+        near(1e6 / dark.kelvin, 1e6 / 4300, 10, "com pouca luz ainda calibra (mired)");
+        near(dark.gm, -1, 0.6, "com pouca luz ainda calibra (G-M)");
+        f.paper = 24;
+        ok(fails(() -> calibrator(c).run(4000, 0)).contains("escura demais"), "avisa folha escura demais");
         f.paper = 165;
+        f.smallSheet = true;
+        near(calibrator(c).run(5000, 0).gm, -1, 0.35, "folha pequena e com sombra: calibra do mesmo jeito");
+        f.smallSheet = false;
         f.noLive = true;
         ok(fails(() -> calibrator(c).run(4000, 0)).contains("imagem ao vivo"), "avisa quando não há imagem ao vivo");
         c.close();

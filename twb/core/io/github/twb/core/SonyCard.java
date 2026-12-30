@@ -33,12 +33,16 @@ public final class SonyCard implements Closeable {
     private static final int OP_GET_OBJECT = 0x1009;
     private static final int OP_GET_THUMB = 0x100A;
     private static final int OP_GET_OBJECT_PROP = 0x9803;
+    private static final int OP_GET_OBJECT_PROP_LIST = 0x9805;
     private static final int OP_SDIO_CONNECT = 0x9201;
     private static final int OP_GET_EXT_DEVICE_INFO = 0x9202;
     private static final int OP_SDIO_OPEN_SESSION = 0x9210;
     private static final int OP_SET_TRANSFER_MODE = 0x9212;
 
+    private static final int PROP_FORMAT = 0xDC02;
     private static final int PROP_SIZE = 0xDC04;
+    private static final int PROP_NAME = 0xDC07;
+    private static final int PROP_DATE = 0xDC08;
     /** Extensões da Sony: JPEG de cerca de 1600 px e miniatura já na posição certa. */
     private static final int PROP_PREVIEW = 0xD8B0;
     private static final int PROP_THUMB = 0xD8B1;
@@ -79,6 +83,8 @@ public final class SonyCard implements Closeable {
         long size;
         String name = "";
         String date = "";
+        /** A pasta onde está; não é guardada. */
+        int parent;
 
         String line() {
             return Integer.toHexString(handle) + "\t" + Integer.toHexString(format) + "\t" + size + "\t" + date + "\t" + name + "\t.";
@@ -116,6 +122,8 @@ public final class SonyCard implements Closeable {
     private int sonyThumbs;
     private int sonyThumbFailures;
     public String model = "";
+    /** Quanto esperar a câmera começar a contar uma pasta. */
+    public int folderWaitMs = 60_000;
     /** Espera entre as tentativas de ver o cartão depois de pedir a transferência. */
     public int pollMs = 400;
 
@@ -243,6 +251,7 @@ public final class SonyCard implements Closeable {
             e.format = b.getShort() & 0xffff;
             b.getShort();
             e.size = b.getInt() & 0xffffffffL;
+            e.parent = b.getInt(38);
             if (e.format == FORMAT_FOLDER) return e;
             b.position(52);
             e.name = DeviceInfo.str(b);
@@ -255,6 +264,51 @@ public final class SonyCard implements Closeable {
             if (r.code == RC_OK && r.data.length >= 8) e.size = ByteBuffer.wrap(r.data).order(ByteOrder.LITTLE_ENDIAN).getLong();
         }
         return e;
+    }
+
+    /** A câmera sabe contar uma pasta inteira num pedido só (é como o aplicativo da Sony lista). */
+    boolean hasFolders() {
+        return device.has(OP_GET_OBJECT_PROP_LIST);
+    }
+
+    /** Tudo o que há numa pasta, num pedido só. */
+    List<Entry> folder(int handle) throws IOException {
+        ptp.patience(folderWaitMs);
+        PtpIp.Response r = ptp.transaction(OP_GET_OBJECT_PROP_LIST, new int[] {handle, 0, -1, 0, 1}, null);
+        ptp.patience(ptp.timeoutMs);
+        if (r.code != RC_OK) throw new CameraException(String.format("A câmera respondeu 0x%04X à pasta.", r.code), r.code);
+        Map<Integer, Entry> all = new java.util.LinkedHashMap<Integer, Entry>();
+        ByteBuffer b = ByteBuffer.wrap(r.data).order(ByteOrder.LITTLE_ENDIAN);
+        try {
+            for (int n = b.getInt(); n > 0; n--) {
+                int h = b.getInt();
+                int prop = b.getShort() & 0xffff;
+                int type = b.getShort() & 0xffff;
+                Entry e = all.get(h);
+                if (e == null) {
+                    e = new Entry();
+                    e.handle = h;
+                    all.put(h, e);
+                }
+                if (type == 0xffff) {
+                    String s = DeviceInfo.str(b);
+                    if (prop == PROP_NAME) e.name = s;
+                    else if (prop == PROP_DATE) e.date = s;
+                    continue;
+                }
+                int size = 1 << ((type & 0xff) - 1) / 2; // 1 e 2 = 8 bits, 3 e 4 = 16 bits, até 128
+                int count = (type & 0x4000) != 0 ? b.getInt() : 1;
+                if (type == 0 || size > 16 || count < 0) throw new CameraException("Não entendi a lista de uma pasta.");
+                long v = 0;
+                for (int i = 0; i < Math.min(8, size) && count > 0; i++) v |= (b.get(b.position() + i) & 0xffL) << 8 * i;
+                b.position(b.position() + size * count);
+                if (prop == PROP_SIZE) e.size = v;
+                else if (prop == PROP_FORMAT) e.format = (int) v;
+            }
+        } catch (BufferUnderflowException | IllegalArgumentException | IndexOutOfBoundsException ex) {
+            throw new CameraException("Não entendi a lista de uma pasta.");
+        }
+        return new ArrayList<Entry>(all.values());
     }
 
     /** @return null quando não é uma foto nem um vídeo */

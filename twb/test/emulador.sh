@@ -135,6 +135,21 @@ N=$(awk '/^LISTA/ { n = 0 } /^PERGUNTA/ { n++ } END { print n }' "$OUT/camera.tx
 echo "  na segunda vez perguntou por $N arquivos"
 if [ "$N" -gt 6 ]; then echo "FALHOU: leu o cartão todo de novo"; exit 1; fi
 
+# A conexão cai com o Wi-Fi no ar: o app volta sozinho, sem ninguém tocar em nada.
+touch build/derrubar
+VOLTOU=0
+for _ in $(seq 40); do
+  if awk '/^CAIU/ { c = 1; s = 0 } /^SESSAO/ { s = 1 } END { exit !(c && s) }' "$OUT/camera.txt"; then VOLTOU=1; break; fi
+  sleep 1
+done
+if [ $VOLTOU -ne 1 ]; then echo "FALHOU: não reconectou sozinho"; exit 1; fi
+wait_for "^ZV-E10$" 20
+tap "DSC00013.JPG, foto"
+tap "Baixar para o celular"
+wait_for "1 arquivo salvo" 30
+echo "  ok  reconectou sozinho e baixou"
+tap "^Fechar$"
+
 adb logcat -d > "$OUT/logcat.txt"
 if grep -E "ANR in io.github.twb|FATAL EXCEPTION|Uncaught (Reference|Type|Syntax)Error" "$OUT/logcat.txt"; then
   echo "FALHOU: erro no log"

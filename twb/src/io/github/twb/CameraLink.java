@@ -103,6 +103,7 @@ final class CameraLink {
     private boolean cardSeen;
     private volatile boolean controlRefused;
     private volatile boolean wantCard;
+    private long revived = System.nanoTime() - 60_000_000_000L;
     private volatile boolean wifiGone;
     private long lastTalk;
 
@@ -115,6 +116,8 @@ final class CameraLink {
     private final WifiManager.WifiLock awake;
     private boolean pumping;
     private volatile int[] wantedThumbs = {};
+    private long thumbTime;
+    private int thumbCount;
     private volatile boolean transferring;
     private volatile boolean cancelTransfer;
     private volatile Network joined;
@@ -178,7 +181,7 @@ final class CameraLink {
                 lastTalk = System.nanoTime();
                 d.ping();
             } catch (IOException | RuntimeException e) {
-                lost(e.getMessage());
+                lost(reason(e));
                 return;
             }
         }
@@ -192,17 +195,50 @@ final class CameraLink {
                 listener.onCamera(w);
             }
         } catch (IOException | RuntimeException e) {
-            if (c.isClosed()) lost(e.getMessage());
+            if (c.isClosed()) lost(reason(e));
             else listener.log("Leitura falhou: " + e.getMessage());
         }
     }
 
+    /** O motivo com a causa técnica, para o Diagnóstico. */
+    private static String reason(Exception e) {
+        Throwable c = e.getCause();
+        return e.getMessage() + (c == null ? "" : " (" + c.getClass().getSimpleName() + ": " + c.getMessage() + ")");
+    }
+
+    /** A câmera às vezes larga a conexão com o Wi-Fi ainda no ar: antes de desistir, tenta voltar sozinho. */
     private void lost(String why) {
         if (target == null) return;
+        boolean forCard = card != null || camera == null && cardSeen;
         closeSessions();
-        target = null;
         listener.log("Conexão perdida: " + why);
-        listener.onState("off", "A conexão com a câmera caiu.", "");
+        if (revive(forCard)) return;
+        target = null;
+        listener.onState("off", cancelled ? "" : "A conexão com a câmera caiu.", "");
+    }
+
+    private boolean revive(boolean forCard) {
+        if (System.nanoTime() - revived < 5_000_000_000L) return false; // acabou de voltar e caiu de novo
+        if (wifiGone || cancelled) return false;
+        listener.onState("connecting", "Reconectando", "");
+        for (int i = 1; i <= 4; i++) {
+            try {
+                pause(1000 * i);
+                if (wifiGone || cancelled || target == null) return false;
+                if (forCard) openCard(target);
+                else openControl(target);
+                revived = System.nanoTime();
+                listener.log("Reconectou na tentativa " + i);
+                listener.onState("on", "", model);
+                if (card != null) startPump();
+                return true;
+            } catch (IOException | RuntimeException e) {
+                listener.log("Reconectando: " + e.getMessage());
+                cardRefused = false; // antes da queda funcionava
+                controlRefused = false;
+            }
+        }
+        return false;
     }
 
     private void closeSessions() {
@@ -336,7 +372,9 @@ final class CameraLink {
     }
 
     private void openCard(Target t) throws IOException {
-        SonyCard c = new SonyCard(ptp(t), sessionLog);
+        PtpIp p = ptp(t);
+        p.timeoutMs = 20_000; // o Wi-Fi da câmera às vezes para por mais de 10 s e volta
+        SonyCard c = new SonyCard(p, sessionLog);
         try {
             c.open();
         } catch (SonyCard.NoCard e) {
@@ -461,7 +499,7 @@ final class CameraLink {
         listener.log("Cartão: " + e.getMessage());
         if (cardRefused) listener.onCard("refused", "", 0, 0);
         else listener.onCard("error", e.getMessage(), 0, 0);
-        if (card == null && camera == null) lost(e.getMessage());
+        if (card == null && camera == null) lost(reason(e));
     }
 
     private void listFiles() throws IOException {
@@ -509,8 +547,10 @@ final class CameraLink {
                     lastTalk = System.nanoTime();
                 }
             } catch (IOException | RuntimeException e) {
-                if (c.isClosed()) lost(e.getMessage());
-                else {
+                if (c.isClosed()) {
+                    lost(reason(e));
+                    more = card != null;
+                } else {
                     listener.log("Cartão: " + e.getMessage());
                     more = true;
                 }
@@ -543,8 +583,11 @@ final class CameraLink {
         if (it == null) return true;
         File f = new File(thumbs, it.key());
         if (!f.exists()) {
+            long t = System.nanoTime();
             byte[] j = c.thumb(it);
             if (j != null) store(f, j);
+            thumbTime += System.nanoTime() - t;
+            if (++thumbCount % 100 == 0) listener.log("Miniaturas: " + thumbCount + ", " + thumbTime / 1_000_000 / thumbCount + " ms cada");
         }
         listener.onThumb(it.handle, f.exists());
         return true;
@@ -592,7 +635,7 @@ final class CameraLink {
                     }
                 } catch (IOException | RuntimeException e) {
                     listener.log("Prévia: " + e.getMessage());
-                    if (card == null || card.isClosed()) lost(e.getMessage());
+                    if (card == null || card.isClosed()) lost(reason(e));
                 }
                 listener.onPreview(id, ok);
             }
@@ -902,7 +945,7 @@ final class CameraLink {
 
     /** Depois de um erro nos ajustes: se a conexão também acabou, avisa. */
     private void dropped(Exception e) {
-        if (camera != null ? camera.isClosed() : card == null && !controlRefused) lost(e.getMessage());
+        if (camera != null ? camera.isClosed() : card == null && !controlRefused) lost(reason(e));
     }
 
     /** Acha o branco da folha na imagem da própria câmera, partindo do que o celular mediu. */
@@ -926,29 +969,18 @@ final class CameraLink {
         });
     }
 
-    /** Olha só o centro da imagem (um quinto da largura e da altura). */
     private static final Calibrator.Eye EYE = new Calibrator.Eye() {
         @Override
-        public double[] centre(byte[] jpeg) throws IOException {
+        public Calibrator.Picture open(byte[] jpeg) throws IOException {
             Bitmap b = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
             if (b == null) throw new CameraException("Não entendi a imagem ao vivo da câmera.");
-            int w = b.getWidth() / 5;
-            int h = b.getHeight() / 5;
-            int[] px = new int[w * h];
-            b.getPixels(px, 0, w, w * 2, h * 2, w, h);
+            Calibrator.Picture p = new Calibrator.Picture();
+            p.width = b.getWidth();
+            p.height = b.getHeight();
+            p.px = new int[p.width * p.height];
+            b.getPixels(p.px, 0, p.width, 0, 0, p.width, p.height);
             b.recycle();
-            double[] sum = new double[3];
-            double squares = 0;
-            for (int p : px) {
-                int g = p >> 8 & 255;
-                sum[0] += p >> 16 & 255;
-                sum[1] += g;
-                sum[2] += p & 255;
-                squares += g * g;
-            }
-            double n = px.length;
-            double mean = sum[1] / n;
-            return new double[] {sum[0] / n, mean, sum[2] / n, Math.sqrt(Math.max(0, squares / n - mean * mean))};
+            return p;
         }
     };
 

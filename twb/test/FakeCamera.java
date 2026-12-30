@@ -36,6 +36,13 @@ class FakeCamera {
     volatile boolean byFormat = true;
     /** Quantas vezes perguntaram por um arquivo. */
     volatile int infos;
+    /** Pedido da pasta inteira: null = não conhece, ok, erro, errado (dados que não batem), nada, trava. */
+    volatile String bulk;
+    volatile boolean smallSheet;
+
+    private static int parent(int handle) {
+        return handle < 0x20000 ? 0 : 0x10000 + (handle >> 16);
+    }
     final java.util.Map<Integer, Obj> card = new java.util.TreeMap<Integer, Obj>();
     private String session = "";
     private boolean transfer;
@@ -265,13 +272,14 @@ class FakeCamera {
         switch (op) {
             case 0x1001:
                 W w = new W().n(100, 2).n(0x11, 4).n(100, 2).str("Sony PTP Extensions").n(0, 2);
-                if (smart) w = w.arr(0x1001, 0x1002, 0x1003, 0x1004, 0x1005, 0x1007, 0x1008, 0x1009, 0x100a, 0x9201, 0x9202, 0x9205, 0x9209, 0x9210, 0x9212, 0x9801, 0x9803);
+                if (smart) w = w.arr(0x1001, 0x1002, 0x1003, 0x1004, 0x1005, 0x1007, 0x1008, 0x1009, 0x100a, 0x9201, 0x9202, 0x9205, 0x9209, 0x9210, 0x9212, 0x9801, 0x9803, bulk == null ? 0x9803 : 0x9805);
                 else w = pcRemote ? w.arr(0x1001, 0x1002, 0x1008, 0x1009, 0x9201, 0x9202, 0x9205, 0x9209) : w.arr(0x1001, 0x1002);
                 out = w.arr(0xc201).arr(0x5005).arr().arr(0x3801).str("Sony Corporation").str("ZV-E10").str("2.02").str("123").b();
                 break;
             case 0x1002:
                 if (tid != 0) rc = 0x2005;
                 session = "comum";
+                if (verbose) System.out.println("SESSAO");
                 break;
             case 0x1003:
                 closedCleanly = true;
@@ -320,6 +328,28 @@ class FakeCamera {
                 else out = new W().n(v.length, 4).raw(v).b();
                 break;
             }
+            case 0x9805: {
+                if (bulk == null || bulk.equals("erro") || p[2] != -1 || p[4] != 1) {
+                    rc = 0xa807;
+                    break;
+                }
+                if (bulk.equals("trava")) return;
+                W all = new W();
+                int n = 0;
+                for (Obj o : card.values()) {
+                    if (parent(o.handle) != p[0] || bulk.equals("nada")) continue;
+                    all.n(o.handle, 4).n(0xdc01, 2).n(6, 2).n(0x10001, 4);
+                    all.n(o.handle, 4).n(0xdc02, 2).n(4, 2).n(o.format, 2);
+                    all.n(o.handle, 4).n(0xdc03, 2).n(4, 2).n(0, 2);
+                    all.n(o.handle, 4).n(0xdc04, 2).n(8, 2).n(o.data.length + (bulk.equals("errado") ? 1 : 0), 8);
+                    all.n(o.handle, 4).n(0xdc41, 2).n(0x4002, 2).n(3, 4).n(0, 3);
+                    all.n(o.handle, 4).n(0xdc07, 2).n(0xffff, 2).str(o.name);
+                    all.n(o.handle, 4).n(0xdc08, 2).n(0xffff, 2).str(o.date + ".0-0300");
+                    n += 7;
+                }
+                out = new W().n(n, 4).raw(all.b()).b();
+                break;
+            }
             case 0x9201:
                 if (p[0] != phase + 1) rc = 0x2002;
                 phase = p[0];
@@ -336,7 +366,7 @@ class FakeCamera {
                     infos++;
                     if (verbose) System.out.println("PERGUNTA");
                     Obj o = card.get(p[0]);
-                    out = new W().n(0x10001, 4).n(o.format, 2).n(0, 2).n(o.huge ? 0xffffffffL : o.data.length, 4).raw(new byte[40]).str(o.name).str(o.date).str("").b();
+                    out = new W().n(0x10001, 4).n(o.format, 2).n(0, 2).n(o.huge ? 0xffffffffL : o.data.length, 4).raw(new byte[26]).n(parent(o.handle), 4).raw(new byte[10]).str(o.name).str(o.date).str("").b();
                     break;
                 }
                 if (p[0] != 0xffffc002 || noLive) rc = 0x2009;
@@ -413,10 +443,10 @@ class FakeCamera {
         java.util.Random rnd = new java.util.Random(liveCalls);
         for (int y = 0; y < 360; y++) {
             for (int x = 0; x < 640; x++) {
-                boolean sheet = x > 170 && x < 470 && y > 60 && y < 300;
+                boolean sheet = smallSheet ? x > 270 && x < 380 && y > 130 && y < 240 : x > 170 && x < 470 && y > 60 && y < 300;
                 int v = 0;
                 for (int i = 0; i < 3; i++) {
-                    double base = sheet ? paper : new int[] {150, 70, 40}[i];
+                    double base = sheet ? smallSheet ? paper - (x - 270) * .25 : paper : new int[] {150, 70, 40}[i];
                     v = v << 8 | (int) Math.max(0, Math.min(255, base * c[i] + rnd.nextGaussian() * 4));
                 }
                 im.setRGB(x, y, v);
@@ -447,6 +477,13 @@ class FakeCamera {
         c.verbose = true;
         c.fillCard();
         System.out.println("ZV-E10 simulada em 127.0.0.1:" + c.port());
-        Thread.sleep(Long.MAX_VALUE);
+        java.io.File drop = new java.io.File("build/derrubar"); // quem testa cria este arquivo para a conexão cair
+        drop.delete();
+        while (true) {
+            Thread.sleep(300);
+            if (!drop.delete()) continue;
+            System.out.println("CAIU");
+            c.drop();
+        }
     }
 }

@@ -6,8 +6,9 @@ mostra as fotos e os vídeos do cartão, com miniaturas, e baixa os originais pa
 
 **Versão de teste.** Conexão, Kelvin e G-M já foram aceitos por uma ZV-E10 de verdade (firmware 2.02,
 Galaxy S23 FE com Android 16). Na **Conexão com smartphone**, essa câmera
-abriu o cartão (4.232 itens) e os ajustes de balanço. A calibração pela imagem ao vivo e o download só foram
-testados contra a câmera simulada. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*.
+abriu o cartão (4.232 itens), baixou fotos e vídeos (de 3 a 6 MB/s) e recebeu o balanço na mesma conexão. A
+leitura por pastas inteiras, a reconexão automática e a calibração até o fim só foram testadas contra a
+câmera simulada. Se algo falhar, mande o texto de *Câmera → Diagnóstico → Copiar*.
 
 ## Como usar
 
@@ -38,20 +39,23 @@ testados contra a câmera simulada. Se algo falhar, mande o texto de *Câmera �
     relendo a lista de propriedades. Códigos conforme o libgphoto2; no ajuste fino, conforme a
     referência do Camera Remote SDK da Sony, `0xC0` = 0 e cada unidade vale 0,25 casa (para cima é G
     ou A, para baixo é M ou B).
-  - `CardList`: a lista do cartão. A câmera informa um arquivo por vez, então o que já foi lido fica guardado
+  - `CardList`: a lista do cartão. Tenta ler uma pasta inteira por pedido (`0x9805`), confere um arquivo dela e,
+    se não bater, for lento ou a câmera travar, lê um arquivo por vez. O que já foi lido fica guardado
     no celular (a cada abertura confere 6 arquivos espalhados), o tipo escolhido no filtro é lido primeiro e
     o mais novo vem antes.
   - `SonyCard`: miniaturas (`0xD8B1`, `GetThumb` ou o JPEG ao lado do vídeo), prévia (`0xD8B0`) e
     download (`GetObject`, direto para o disco). Tenta uma sessão comum; se o cartão não aparece, pede o
     modo de transferência (`0x9210` e `0x9212`). A leitura em pedaços não funciona no firmware 2.02 (dado
     do projeto CamPort), então um arquivo interrompido recomeça do zero.
-  - `Calibrator`: a calibração, pela imagem ao vivo (objeto `0xFFFFC002`).
+  - `Calibrator`: a calibração, pela imagem ao vivo (objeto `0xFFFFC002`). `Sheet` acha a folha a partir do
+    meio da imagem. Folha muito escura é recusada: ali o JPEG arredonda a cor e a correção sairia errada.
   - `WhiteMath`: ganhos do sensor → cor da luz → Kelvin e distância até a curva da luz branca (G-M).
 - `src/`: Android.
   - `Meter`: Camera2; usa os ganhos de balanço automático e as matrizes de fábrica do sensor.
   - `CameraLink`: entra no Wi-Fi da câmera (`WifiNetworkSpecifier`), prende as conexões a ele e alterna
     entre ajustes e cartão, porque a câmera só faz um por vez. Pede ao Android confirmação imediata dos
-    pacotes (`TCP_QUICKACK`): sem ela, cada pedido pode esperar 40 ms à toa.
+    pacotes (`TCP_QUICKACK`): sem ela, cada pedido pode esperar 40 ms à toa. Se a conexão cai com o Wi-Fi no
+    ar, tenta voltar sozinho.
   - `Album`: a pasta `DCIM/TWB` e as miniaturas do que já está no celular.
   - `TransferService`: mantém a transferência com a tela apagada.
   - `MainActivity`: a imagem da câmera com a interface por cima.

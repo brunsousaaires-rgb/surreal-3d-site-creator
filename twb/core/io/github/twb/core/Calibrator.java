@@ -8,9 +8,16 @@ import java.io.IOException;
  * diferença para o que o celular mediu na mesma folha é a correção entre os dois.
  */
 public final class Calibrator {
-    /** Média do centro da imagem: vermelho, verde, azul (0 a 255) e o quanto ela varia. */
+    /** A imagem aberta: um inteiro 0xRRGGBB por ponto. */
+    public static final class Picture {
+        public int[] px;
+        public int width;
+        public int height;
+    }
+
+    /** Abre o JPEG (cada sistema tem o seu jeito). */
     public interface Eye {
-        double[] centre(byte[] jpeg) throws IOException;
+        Picture open(byte[] jpeg) throws IOException;
     }
 
     public static final class Result {
@@ -67,12 +74,19 @@ public final class Calibrator {
     }
 
     private double[] look() throws IOException {
-        double[] c = eye.centre(camera.liveFrame());
+        Picture p = eye.open(camera.liveFrame());
+        Sheet s = Sheet.find(p.px, p.width, p.height);
+        double[] c = s.rgb;
         double hi = Math.max(c[0], Math.max(c[1], c[2]));
         double lo = Math.min(c[0], Math.min(c[1], c[2]));
-        if (hi > 245) throw new CameraException("A folha está estourada na ZV-E10. Escureça um pouco a exposição e tente de novo.");
-        if (lo < 30) throw new CameraException("A folha está escura demais na ZV-E10. Clareie a exposição e tente de novo.");
-        if (c[3] > 22) throw new CameraException("Enquadre só a folha branca no centro da imagem da ZV-E10.");
+        // Abaixo de 30, o JPEG arredonda a cor e a calibração erra sempre para o mesmo lado (uns 13 mired na simulação).
+        String why = hi > 245 ? "A folha está estourada na ZV-E10. Escureça um pouco a exposição e tente de novo."
+                : lo < 30 ? "A folha está escura demais na ZV-E10. Aumente o ISO ou abra a lente e tente de novo."
+                : s.area < 0.03 ? "Não achei a folha no centro da imagem da ZV-E10. Chegue mais perto dela e tente de novo." : null;
+        if (why != null) {
+            log.log(String.format(java.util.Locale.ROOT, "Folha: R %.0f, G %.0f, B %.0f, %.0f%% da imagem", c[0], c[1], c[2], s.area * 100));
+            throw new CameraException(why);
+        }
         return error(c);
     }
 

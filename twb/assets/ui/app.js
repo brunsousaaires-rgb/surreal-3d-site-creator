@@ -345,7 +345,7 @@ const olho = new IntersectionObserver(
     }
     pedeMinis()
   },
-  { root: $('#fotos'), rootMargin: '150px 0px' },
+  { root: $('#fotos'), rootMargin: '700px 0px' }, // já busca as próximas, para a rolagem não alcançar
 )
 
 let espera = 0
@@ -353,7 +353,15 @@ function pedeMinis() {
   if (fo.onde !== 'camera') return
   clearTimeout(espera)
   espera = setTimeout(() => {
-    const ids = [...fo.visiveis].filter((id) => fo.itens.has(id) && !fo.itens.get(id).mini)
+    const longe = (id) => {
+      const r = fo.celulas.get(id)?.getBoundingClientRect()
+      return r ? Math.max(0, -r.bottom, r.top - innerHeight) : 1e6
+    }
+    const ids = [...fo.visiveis]
+      .filter((id) => fo.itens.has(id) && !fo.itens.get(id).mini)
+      .map((id) => [longe(id), id])
+      .sort((a, b) => a[0] - b[0]) // primeiro o que está na tela
+      .map((x) => x[1])
     if (ids.length) Native.thumbs(JSON.stringify(ids))
   }, 90)
 }

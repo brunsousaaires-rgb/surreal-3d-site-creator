@@ -19,9 +19,9 @@ import java.util.Set;
 
 /**
  * A lista do cartão, lida o mais rápido que dá. A câmera só conta nome, data e tamanho de um arquivo
- * por vez, então a pressa vem de três coisas: o que já foi lido fica guardado no celular (o número de
- * cada arquivo não muda entre conexões, conforme o CamPort numa ZV-E10), o tipo que a pessoa escolheu
- * é lido primeiro, e o mais novo vem antes.
+ * por vez ou, se souber, de uma pasta inteira (tenta essa antes). O resto da pressa vem de três coisas:
+ * o que já foi lido fica guardado no celular (o número de cada arquivo não muda entre conexões, conforme
+ * o CamPort numa ZV-E10), o tipo que a pessoa escolheu é lido primeiro, e o mais novo vem antes.
  */
 public final class CardList {
     private static final int FORMAT_MP4 = 0xB982;
@@ -43,8 +43,12 @@ public final class CardList {
     private int[] unread = {};
     private String videoDate = "";
     private String otherDate = "";
+    private final Set<Integer> folders = new HashSet<Integer>();
+    /** Ainda vale tentar ler por pastas inteiras. */
+    private boolean byFolder;
     private long spent;
     private int asked;
+    private int told;
 
     public CardList(File dir, SonyCamera.Log log) {
         this.dir = dir;
@@ -80,9 +84,11 @@ public final class CardList {
         int n = 0;
         for (int h : handles) if (!index.containsKey(h)) unread[n++] = h;
         split(card, handles.length);
+        folders.clear();
+        byFolder = unread.length >= splitFrom && card.hasFolders() && !noFolders().exists();
         count = handles.length;
         spent = 0;
-        asked = 0;
+        asked = told = 0;
         videoDate = otherDate = "";
         log.log("Cartão: " + count + " itens em " + (System.nanoTime() - t) / 1_000_000 + " ms, " + known.size() + " já conhecidos"
                 + (exact ? ", " + videoCount + " vídeos" : ""));
@@ -144,6 +150,15 @@ public final class CardList {
     public List<SonyCard.Item> more(SonyCard card, String want, int n) throws IOException {
         List<SonyCard.Item> found = new ArrayList<SonyCard.Item>();
         List<SonyCard.Entry> fresh = new ArrayList<SonyCard.Entry>();
+        if (byFolder && !complete()) {
+            folder(card, want, fresh);
+            for (SonyCard.Entry e : fresh) {
+                SonyCard.Item it = card.item(e);
+                if (it != null) found.add(it);
+            }
+            save(fresh);
+            return found;
+        }
         long t = System.nanoTime();
         try {
             for (int i = 0; i < n && !complete(); i++) {
@@ -179,8 +194,69 @@ public final class CardList {
         if (complete() && asked > 0) {
             log.log(String.format(java.util.Locale.ROOT, "Cartão: lista completa, %d lidos agora em %.1f s (%.1f ms cada)", asked, spent / 1e9, spent / 1e6 / asked));
             asked = 0;
+        } else if (asked >= told + 300) {
+            told = asked;
+            log.log(String.format(java.util.Locale.ROOT, "Cartão: %d lidos um a um, %.0f ms cada", asked, spent / 1e6 / asked));
         }
         return found;
+    }
+
+    private File noFolders() {
+        return new File(file.getPath() + ".um-a-um");
+    }
+
+    /** Pega um arquivo ainda não lido e pede a pasta dele inteira. Se algo não bate, volta a ler um a um. */
+    private void folder(SonyCard card, String want, List<SonyCard.Entry> fresh) throws IOException {
+        // Começa pela pasta dos vídeos, que costuma ser a menor, para saber se compensa.
+        ArrayDeque<Integer> q = exact && folders.isEmpty() && !videos.isEmpty() || probes.isEmpty() && videoNext(want) ? videos : probes.isEmpty() ? others : probes;
+        byFolder = false;
+        long t = System.nanoTime();
+        SonyCard.Entry first = card.entry(q.peek());
+        double one = (System.nanoTime() - t) / 1e6;
+        index.put(first.handle, first);
+        fresh.add(first);
+        if (first.parent != 0 && folders.add(first.parent)) {
+            t = System.nanoTime();
+            try {
+                List<SonyCard.Entry> all = card.folder(first.parent);
+                double ms = (System.nanoTime() - t) / 1e6;
+                SonyCard.Entry twin = null;
+                for (SonyCard.Entry e : all) if (e.handle == first.handle) twin = e;
+                if (twin == null) log.log("Cartão: a pasta veio sem o arquivo (" + all.size() + " itens)");
+                else {
+                    int cut = twin.date.startsWith(first.date) ? first.date.length() : twin.date.length();
+                    twin.date = twin.date.substring(0, cut);
+                    if (!twin.line().equals(first.line())) log.log("Cartão: a pasta não confere: " + twin.line() + " e " + first.line());
+                    else {
+                        Set<Integer> missing = new HashSet<Integer>();
+                        for (int h : unread) if (!index.containsKey(h)) missing.add(h);
+                        for (SonyCard.Entry e : all) {
+                            if (!missing.contains(e.handle) || e.name.isEmpty() || e.format == 0) continue;
+                            if (e.date.length() > cut) e.date = e.date.substring(0, cut);
+                            index.put(e.handle, e);
+                            fresh.add(e);
+                        }
+                        log.log(String.format(java.util.Locale.ROOT, "Cartão: pasta com %d itens em %.1f s (%.1f ms cada; um a um, %.0f ms)", all.size(), ms / 1000, ms / all.size(), one));
+                        byFolder = ms / all.size() < Math.max(20, one / 2); // senão uma pasta grande só faria esperar no escuro
+                    }
+                }
+            } catch (IOException e) {
+                log.log("Cartão: não lê por pasta: " + e.getMessage());
+                if (e.getCause() instanceof java.net.SocketTimeoutException) {
+                    dir.mkdirs();
+                    noFolders().createNewFile(); // travou a câmera: não tenta mais com este cartão
+                }
+                if (card.isClosed()) {
+                    save(fresh);
+                    throw e;
+                }
+            }
+        }
+        for (ArrayDeque<Integer> d : java.util.Arrays.asList(videos, others, probes)) {
+            for (java.util.Iterator<Integer> i = d.iterator(); i.hasNext(); ) if (index.containsKey(i.next())) i.remove();
+        }
+        if (videos.size() + others.size() + probes.size() < 30) byFolder = false;
+        if (complete()) log.log("Cartão: lista completa, por pastas");
     }
 
     private boolean videoNext(String want) {

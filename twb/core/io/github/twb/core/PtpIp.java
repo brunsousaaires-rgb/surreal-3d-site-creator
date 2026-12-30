@@ -240,7 +240,9 @@ public final class PtpIp implements Closeable {
             // No meio de uma operação não há como retomar o fluxo de bytes: a conexão acabou.
             close();
             if (e instanceof CameraException) throw e;
-            throw new CameraException("A conexão com a câmera caiu.");
+            CameraException c = new CameraException("A conexão com a câmera caiu.");
+            c.initCause(e);
+            throw c;
         }
     }
 
@@ -308,6 +310,11 @@ public final class PtpIp implements Closeable {
             if (progress != null) progress.received(done);
         }
         return done;
+    }
+
+    /** Muda quanto esperar por uma resposta: alguns pedidos fazem a câmera pensar bastante. */
+    public void patience(int ms) throws IOException {
+        if (cmd != null) cmd.setSoTimeout(ms);
     }
 
     public boolean isClosed() {
