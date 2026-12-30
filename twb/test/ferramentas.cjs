@@ -137,6 +137,14 @@ require('./tela.cjs')(async ({ p, shot, txt, cam, h }) => {
   await p.waitForFunction(() => /O tom é/.test(document.querySelector('#painel-texto').textContent))
   assert.match(await txt('#painel-texto'), /bem mais quente, puxado para o verde \(G1\)/)
   await shot('37-reels')
+  // uma foto de verdade, sem filtro, não vira clima
+  const foto = require('fs').readFileSync(require('path').join(__dirname, 'rosto.jpg'))
+  await p.route('**/escolhida/clima*', (r) => r.fulfill({ body: foto, contentType: 'image/jpeg' }))
+  await p.tap('#painel-a')
+  await p.waitForFunction(() => /cor neutra/.test(document.querySelector('#painel-texto').textContent))
+  await p.unroute('**/escolhida/clima*')
+  await p.tap('#painel-a')
+  await p.waitForFunction(() => /O tom é/.test(document.querySelector('#painel-texto').textContent))
   await p.tap('#painel-b')
   assert.ok(await p.isHidden('#folha-tipo'))
   await p.fill('#nome', 'Reels da padaria')
@@ -145,7 +153,7 @@ require('./tela.cjs')(async ({ p, shot, txt, cam, h }) => {
   assert.ok(await p.isHidden('#painel'))
   assert.equal(await txt('#lista-climas .nome'), 'Reels da padaria')
   const lido = await p.evaluate(() => st.climas[0])
-  assert.ok(Math.abs(lido.mired + 48) <= 4 && lido.gm === 1, JSON.stringify(lido))
+  assert.ok(Math.abs(lido.mired + 50) <= 4 && lido.gm === 1, JSON.stringify(lido))
   await p.waitForFunction(() => cam.k > 6500) // o resultado aberto já foi com ele para a câmera
   await p.tap('[data-ir=medir]')
 

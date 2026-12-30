@@ -21,24 +21,51 @@ function pontos(im, largura, recorte = [0, 0, 1, 1]) {
   return g.getImageData(0, 0, c.width, c.height).data
 }
 
+const desvio = ([r, g, b]) => ({ mired: -Math.log(r / b) / 0.0045, gm: Math.log(g / Math.sqrt(r * b)) / 0.028 })
+
 /**
  * Quanto a imagem toda puxa para o quente ou o frio (mired, na escala dos climas) e para o verde ou
  * o magenta (casas). Dá mais peso ao que é claro, onde a cor da luz aparece melhor que a dos objetos.
+ * `sat`: acima desta saturação, a cor é do objeto e não da luz.
  */
-function tomDe(px) {
+function tomDe(px, sat = 0.45) {
   const s = [0, 0, 0]
   let n = 0
   for (let i = 0; i < px.length; i += 4) {
     const c = [px[i], px[i + 1], px[i + 2]]
     const hi = Math.max(...c)
     const lo = Math.min(...c)
-    if (hi < 32 || lo > 244 || hi > 252 || (hi - lo) / hi > 0.72) continue // tarja, letra, estouro e cor de desenho
+    if (hi < 32 || lo > 244 || hi > 252 || (hi - lo) / hi > sat) continue // tarja, letra, estouro e objeto colorido
     for (let j = 0; j < 3; j++) s[j] += (c[j] / 255) ** 5
     n++
   }
   if (n < px.length / 4 / 12) return null
-  const [r, g, b] = s.map((v) => (v / n) ** 0.2)
-  return { mired: -Math.log(r / b) / 0.0045, gm: Math.log(g / Math.sqrt(r * b)) / 0.028 }
+  return desvio(s.map((v) => (v / n) ** 0.2))
+}
+
+/** O mesmo, só com o terço menos colorido dos pontos. */
+function tomDosCinzas(px) {
+  const l = []
+  for (let i = 0; i < px.length; i += 4) {
+    const hi = Math.max(px[i], px[i + 1], px[i + 2])
+    const lo = Math.min(px[i], px[i + 1], px[i + 2])
+    if (hi >= 32 && hi <= 252 && lo <= 244) l.push([(hi - lo) / hi, i])
+  }
+  l.sort((a, b) => a[0] - b[0])
+  const q = l.slice(0, Math.ceil(l.length / 3))
+  return desvio([0, 1, 2].map((j) => q.reduce((s, x) => s + px[x[1] + j], 0) / q.length))
+}
+
+/**
+ * O clima de um print. Madeira, pele e roupa puxam qualquer foto sem filtro: fica com a leitura mais
+ * contida das duas e desconta o que é comum em imagem sem tratamento.
+ */
+function climaDoPrint(px) {
+  const a = tomDe(px) || tomDe(px, 0.72)
+  if (!a) return null
+  const b = tomDosCinzas(px)
+  const contido = (x, y, comum) => (x * y <= 0 ? 0 : Math.sign(x) * Math.max(0, Math.min(Math.abs(x), Math.abs(y)) - comum))
+  return { mired: Math.round(limita(contido(a.mired, b.mired, 10), -90, 90)), gm: arredGm(limita(contido(a.gm, b.gm, 0.6), -3, 3)) }
 }
 
 /** Quanto da imagem está estourado e quanto está preto. */
@@ -380,14 +407,13 @@ async function leReels() {
   const outro = ['Escolher outro', () => Native.pick('clima')]
   // Num print em pé, embaixo ficam a legenda e os botões do aplicativo.
   const emPe = im.naturalHeight / im.naturalWidth > 1.7
-  const t = tomDe(pontos(im, 120, emPe ? [0.03, 0.12, 0.85, 0.78] : [0.02, 0.02, 0.98, 0.98]))
-  if (!t) {
+  const clima = climaDoPrint(pontos(im, 120, emPe ? [0.03, 0.12, 0.85, 0.78] : [0.02, 0.02, 0.98, 0.98]))
+  if (!clima) {
     diz('A imagem é escura ou colorida demais para ler um tom. Tente outro momento do vídeo.')
     return botoes(null, outro)
   }
-  const clima = { mired: Math.round(limita(t.mired * 0.8, -90, 90)), gm: arredGm(limita(t.gm * 0.8, -3, 3)) }
   const nada = descreve(clima) === descreve(CLIMAS[0])
-  diz(nada ? 'Esse vídeo está com a cor neutra: o clima Neutro já faz isso.' : `O tom é ${descreve(clima)}. Vale para a imagem toda: se a cena for de uma cor só, o clima sai exagerado.`)
+  diz(nada ? 'Essa imagem está com a cor neutra: o clima Neutro já faz isso.' : `O tom é ${descreve(clima)}. Se a cena for quase toda de uma cor, como madeira, o clima sai exagerado.`)
   botoes(outro, nada ? ['Pronto', fechaPainel] : ['Salvar clima', () => abreFolha(null, clima)])
 }
 
@@ -411,6 +437,7 @@ const COLUNAS = 3
 function abreMapa() {
   mapa.on = true
   mapa.areas = []
+  mapa.vazios = 0
   document.body.classList.add('mapeando')
   $('#mapa').hidden = false
   $('#mapa p').textContent = 'Lendo a luz de cada parte da cena.'
@@ -432,7 +459,11 @@ function pedeMapa() {
   mapa.relogio = setTimeout(pedeMapa, 900)
 }
 eventos.map = ({ cells }) => {
-  if (!mapa.on || !cells.length) return
+  if (!mapa.on) return
+  if (!cells.length) {
+    if (++mapa.vazios > 5) poe('#mapa p', 'Este celular não está informando a cor da imagem, e sem ela não dá para separar as luzes.')
+    return
+  }
   const antes = mapa.areas.length === cells.length ? mapa.areas : []
   mapa.areas = cells.map((c, i) => {
     if (!c) return null
@@ -582,7 +613,7 @@ function julgaCor() {
     const dg = x.gm - g
     const n = []
     if (Math.abs(dg) > 2) n.push(dg > 0 ? 'mais verde' : 'mais magenta')
-    if (Math.abs(dm) > 30) n.push(dm < 0 ? 'mais quente' : 'mais frio')
+    if (Math.abs(dm) > 40) n.push(dm < 0 ? 'mais quente' : 'mais frio')
     if (n.length) fiscal.notas.set(id, n.join(' e '))
   }
   for (const id of fiscal.notas.keys()) {
@@ -635,3 +666,5 @@ function fechaFerramenta() {
   else return false
   return true
 }
+
+comeca()

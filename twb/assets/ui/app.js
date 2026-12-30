@@ -1246,15 +1246,18 @@ $('#copiar').onclick = () => {
   setTimeout(() => ($('#copiar').textContent = 'Copiar'), 1500)
 }
 
-Native.ready()
-// Versões antigas guardavam a senha da Conexão com smartphone separada da do PC Remoto.
-if (ler('senhaFotos', '')) {
-  guardar('senha', ler('senhaFotos', ''))
-  guardar('senhaFotos', '')
+/** Chamada no fim do ferramentas.js, quando está tudo carregado. */
+function comeca() {
+  Native.ready()
+  // Versões antigas guardavam a senha da Conexão com smartphone separada da do PC Remoto.
+  if (ler('senhaFotos', '')) {
+    guardar('senha', ler('senhaFotos', ''))
+    guardar('senhaFotos', '')
+  }
+  $('#senha').value = ler('senha', '')
+  Native.want(queLer())
+  pintaClimas()
+  pintaLink()
+  vai('medir')
+  Native.connectIfNear(false)
 }
-$('#senha').value = ler('senha', '')
-Native.want(queLer())
-pintaClimas()
-pintaLink()
-vai('medir')
-Native.connectIfNear(false)
