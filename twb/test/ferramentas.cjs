@@ -165,6 +165,13 @@ require('./tela.cjs')(async ({ p, shot, txt, cam, h }) => {
   await shot('39-mapa')
   const [, , a, b] = await cam(() => window.cam.mapa)
   assert.ok(a > 0.15 && b < 0.85 && b - a > 0.2, `faixa da tela ${a} a ${b}`)
+  // duas luzes separadas: diz onde está a pior, não o meio entre as duas
+  await p.evaluate(() => (cam.luzes = (c, l) => Array.from({ length: c * l }, (_, i) => ({ k: i === 2 ? 3900 : i === 3 ? 3100 : 2700, gm: 0 }))))
+  await p.tap('#mapa button')
+  await abre('mapa')
+  await p.waitForFunction(() => /em cima à direita é mais azulada: 3\.900\sK, contra 2\.700\sK no resto\. Há outro ponto/.test(document.querySelector('#mapa p').textContent))
+  assert.equal(await p.locator('#areas .fora').count(), 2)
+  await shot('39-mapa-duas')
   await p.evaluate(() => (cam.luzes = (c, l) => Array(c * l).fill({ k: 4000, gm: 0 })))
   await p.tap('#mapa button')
   await abre('mapa')

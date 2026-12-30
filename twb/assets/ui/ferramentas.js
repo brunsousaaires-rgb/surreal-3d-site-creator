@@ -502,13 +502,18 @@ function leMapa(areas) {
   const quente = pior[1] > m
   const grupo = longe.filter((x) => x[1] > m === quente)
   const resto = v.filter((x) => !grupo.includes(x))
+  // Duas áreas separadas são duas luzes: fala do lugar da que mais destoa, não do meio entre elas.
+  const col = (a) => a[0] % COLUNAS
+  const lin = (a) => Math.floor(a[0] / COLUNAS)
+  const parte = [pior]
+  for (const a of parte) parte.push(...grupo.filter((b) => !parte.includes(b) && Math.abs(col(a) - col(b)) < 2 && Math.abs(lin(a) - lin(b)) < 2))
   const linhas = areas.length / COLUNAS
-  const y = grupo.reduce((s, x) => s + Math.floor(x[0] / COLUNAS), 0) / grupo.length / (linhas - 1)
-  const x = grupo.reduce((s, x) => s + (x[0] % COLUNAS), 0) / grupo.length / (COLUNAS - 1)
+  const y = parte.reduce((s, a) => s + lin(a), 0) / parte.length / (linhas - 1)
+  const x = parte.reduce((s, a) => s + col(a), 0) / parte.length / (COLUNAS - 1)
   const alto = y < 0.34 ? 'em cima' : y > 0.66 ? 'embaixo' : ''
   const lado = x < 0.34 ? 'à esquerda' : x > 0.66 ? 'à direita' : alto ? '' : 'no meio'
   return {
-    texto: `A luz ${[alto, lado].filter(Boolean).join(' ')} é mais ${quente ? 'amarelada' : 'azulada'}: ${k(grupo)}, contra ${k(resto)} no resto. Apague uma das duas ou deixe as lâmpadas iguais.`,
+    texto: `A luz ${[alto, lado].filter(Boolean).join(' ')} é mais ${quente ? 'amarelada' : 'azulada'}: ${k(parte)}, contra ${k(resto)} no resto.${parte.length < grupo.length ? ' Há outro ponto assim, também em laranja.' : ''} Apague uma das duas ou deixe as lâmpadas iguais.`,
     fora: grupo.map((g) => g[0]),
   }
 }
