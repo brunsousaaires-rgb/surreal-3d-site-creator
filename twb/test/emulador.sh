@@ -42,7 +42,8 @@ PY
 }
 wait_for() {
   for _ in $(seq "${2:-20}"); do
-    if where "$1" > /dev/null; then echo "  ok  apareceu: $1"; return 0; fi
+    # Guarda o lugar: uma segunda leitura da tela logo em seguida às vezes vem vazia.
+    if AT=$(where "$1"); then echo "  ok  apareceu: $1"; return 0; fi
     sleep 1
   done
   echo "FALHOU: não apareceu: $1"
@@ -50,9 +51,8 @@ wait_for() {
 }
 tap() {
   wait_for "$1"
-  local at; at=$(where "$1")
-  echo "  toque em $at"
-  adb shell input tap $at
+  echo "  toque em $AT"
+  adb shell input tap $AT
   sleep 1
 }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
