@@ -59,6 +59,9 @@ tap() {
 }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 
+# O emulador é lento e a tela inicial dele às vezes "não responde"; a janela cobriria o app.
+# Se for o TWB que travar, a conferência do log no fim acusa.
+adb shell settings put global hide_error_dialogs 1
 adb install -r -g "$APK" || exit 1
 adb logcat -c
 adb shell am start -W -n io.github.twb/.MainActivity || exit 1
@@ -128,7 +131,7 @@ wait_for "Aplicado na ZV-E10"
 shot 5-de-volta
 
 adb logcat -d > "$OUT/logcat.txt"
-if grep -E "FATAL EXCEPTION|Uncaught (Reference|Type|Syntax)Error" "$OUT/logcat.txt"; then
+if grep -E "ANR in io.github.twb|FATAL EXCEPTION|Uncaught (Reference|Type|Syntax)Error" "$OUT/logcat.txt"; then
   echo "FALHOU: erro no log"
   exit 1
 fi
