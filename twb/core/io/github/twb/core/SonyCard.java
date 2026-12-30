@@ -42,6 +42,7 @@ public final class SonyCard implements Closeable {
     private static final int PROP_PREVIEW = 0xD8B0;
     private static final int PROP_THUMB = 0xD8B1;
 
+    private static final long UNKNOWN_SIZE = 0xffffffffL;
     private static final int FORMAT_FOLDER = 0x3001;
     private static final int RC_OK = 0x2001;
     private static final int RC_SESSION_ALREADY_OPEN = 0x201e;
@@ -191,7 +192,7 @@ public final class SonyCard implements Closeable {
             return null;
         }
         if (it.kind == null || PROXY.matcher(it.name).matches()) return null;
-        if (it.size == 0xffffffffL && device.has(OP_GET_OBJECT_PROP)) { // 4 GB ou mais não cabe no campo normal
+        if (it.size == UNKNOWN_SIZE && device.has(OP_GET_OBJECT_PROP)) { // 4 GB ou mais não cabe no campo normal
             PtpIp.Response r = ptp.transaction(OP_GET_OBJECT_PROP, new int[] {handle, PROP_SIZE}, null);
             if (r.code == RC_OK && r.data.length >= 8) it.size = ByteBuffer.wrap(r.data).order(ByteOrder.LITTLE_ENDIAN).getLong();
         }
@@ -246,7 +247,8 @@ public final class SonyCard implements Closeable {
     public void download(Item it, OutputStream out, PtpIp.Progress progress) throws IOException {
         PtpIp.Response r = ptp.download(OP_GET_OBJECT, new int[] {it.handle}, out, progress);
         if (r.code != RC_OK) throw new CameraException(String.format("A câmera não mandou o arquivo (0x%04X).", r.code), r.code);
-        if (r.streamed != it.size) throw new CameraException("O arquivo chegou incompleto.");
+        // Se a câmera não disse o tamanho real de um arquivo de 4 GB ou mais, só dá para exigir que passe disso.
+        if (it.size == UNKNOWN_SIZE ? r.streamed < UNKNOWN_SIZE : r.streamed != it.size) throw new CameraException("O arquivo chegou incompleto.");
     }
 
     /** Para a câmera não encerrar a conexão parada (ela faz isso em uns 30 s). */
