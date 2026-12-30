@@ -9,12 +9,18 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.net.RouteInfo;
+import android.net.wifi.WifiManager;
 import android.net.wifi.WifiNetworkSpecifier;
+import android.os.ParcelFileDescriptor;
 import android.os.PatternMatcher;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import io.github.twb.core.Calibrator;
 import io.github.twb.core.CameraException;
+import io.github.twb.core.CardList;
 import io.github.twb.core.PtpIp;
 import io.github.twb.core.SonyCamera;
 import io.github.twb.core.SonyCard;
@@ -27,6 +33,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -100,8 +107,12 @@ final class CameraLink {
     private long lastTalk;
 
     private final Map<Integer, SonyCard.Item> items = new java.util.concurrent.ConcurrentHashMap<Integer, SonyCard.Item>();
-    private int[] handles;
-    private int nextHandle;
+    private final CardList list;
+    private final Map<String, Integer> movieThumbs = new HashMap<String, Integer>();
+    /** O tipo que a pessoa quer ver primeiro: video, foto ou vazio para tudo. */
+    private volatile String want = "";
+    /** Com o cartão aberto, o Wi-Fi do celular não cochila entre um pedido e outro. */
+    private final WifiManager.WifiLock awake;
     private boolean pumping;
     private volatile int[] wantedThumbs = {};
     private volatile boolean transferring;
@@ -122,6 +133,9 @@ final class CameraLink {
         this.listener = listener;
         this.context = context;
         this.album = new Album(context);
+        this.list = new CardList(new File(context.getFilesDir(), "cartoes"), sessionLog);
+        this.awake = ((WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE)).createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "twb:cartao");
+        awake.setReferenceCounted(false);
         this.thumbs = new File(context.getCacheDir(), "miniaturas");
         thumbs.mkdirs();
         File[] old = thumbs.listFiles();
@@ -196,6 +210,7 @@ final class CameraLink {
         SonyCard d = card;
         camera = null;
         card = null;
+        awake.release();
         lastSeen = "";
         if (c != null) c.close();
         if (d != null) d.close();
@@ -292,9 +307,32 @@ final class CameraLink {
             public Socket connect() throws IOException {
                 return open(t.network, t.address, 5000);
             }
+
+            @Override
+            public void hurry(Socket s) {
+                quickAck(s);
+            }
         }, guid(), "TWB");
         opening = p;
         return p;
+    }
+
+    private static final int TCP_QUICKACK = 12; // linux/tcp.h; o Android não dá nome a ela
+
+    private boolean quickFailed;
+
+    private void quickAck(Socket s) {
+        try {
+            ParcelFileDescriptor p = ParcelFileDescriptor.fromSocket(s);
+            try {
+                Os.setsockoptInt(p.getFileDescriptor(), OsConstants.IPPROTO_TCP, TCP_QUICKACK, 1);
+            } finally {
+                p.close();
+            }
+        } catch (ErrnoException | IOException | RuntimeException e) {
+            if (!quickFailed) listener.log("Sem confirmação rápida: " + e.getMessage()); // só deixa de ser mais rápido
+            quickFailed = true;
+        }
     }
 
     private void openCard(Target t) throws IOException {
@@ -307,7 +345,9 @@ final class CameraLink {
         } finally {
             opening = null;
         }
+        c.movieThumbs = movieThumbs;
         card = c;
+        awake.acquire();
         cardSeen = true;
         model = c.model;
         lastTalk = System.nanoTime();
@@ -386,8 +426,7 @@ final class CameraLink {
 
     private void resetFiles() {
         items.clear();
-        handles = null;
-        nextHandle = 0;
+        list.reset();
         wantedThumbs = new int[0];
     }
 
@@ -402,13 +441,13 @@ final class CameraLink {
                     listener.onCard("refused", "", 0, 0);
                     return;
                 }
-                if (!again && card != null && !card.isClosed() && handles != null) return;
+                if (!again && card != null && !card.isClosed() && list.isOpen()) return;
                 try {
                     listener.onCard("opening", "", 0, 0);
                     needCard();
-                    if (again || handles == null) listFiles();
+                    if (again || !list.isOpen()) listFiles();
                     else {
-                        listener.onCard(nextHandle >= handles.length ? "done" : "reading", "", nextHandle, handles.length);
+                        tellProgress();
                         startPump();
                     }
                 } catch (IOException | RuntimeException e) {
@@ -427,12 +466,29 @@ final class CameraLink {
 
     private void listFiles() throws IOException {
         resetFiles();
-        long t = System.nanoTime();
-        handles = card.handles();
-        listener.log("Cartão: " + handles.length + " itens em " + (System.nanoTime() - t) / 1_000_000 + " ms");
+        movieThumbs.clear();
+        List<SonyCard.Item> known = list.open(card);
         listener.onFiles(new ArrayList<SonyCard.Item>(), true);
-        listener.onCard("reading", "", 0, handles.length);
+        for (SonyCard.Item it : known) items.put(it.handle, it);
+        for (int i = 0; i < known.size(); i += 400) listener.onFiles(known.subList(i, Math.min(known.size(), i + 400)), false);
+        tellProgress();
         startPump();
+    }
+
+    private void tellProgress() {
+        String w = want;
+        listener.onCard(list.done(w) ? "done" : "reading", "", list.read(w), list.total(w));
+    }
+
+    /** Muda o tipo que é lido primeiro. */
+    void want(String type) {
+        want = type;
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (target != null && card != null && list.isOpen()) tellProgress();
+            }
+        });
     }
 
     private void startPump() {
@@ -465,21 +521,17 @@ final class CameraLink {
     };
 
     private boolean someFiles(SonyCard c) throws IOException {
-        if (handles == null || nextHandle >= handles.length) return false;
+        if (!list.isOpen() || list.complete()) return false;
+        boolean done = list.done(want);
         List<SonyCard.Item> found = new ArrayList<SonyCard.Item>();
-        try {
-            for (int i = 0; i < 12 && nextHandle < handles.length; i++) {
-                SonyCard.Item it = c.info(handles[nextHandle++]);
-                if (it == null) continue;
-                items.put(it.handle, it);
-                found.add(it);
-            }
-        } finally {
-            if (!found.isEmpty()) listener.onFiles(found, false);
-            boolean end = nextHandle >= handles.length;
-            listener.onCard(end ? "done" : "reading", "", nextHandle, handles.length);
-            if (end) listener.log("Cartão: lista completa, " + items.size() + " fotos e vídeos");
+        for (SonyCard.Item it : list.more(c, want, 12)) {
+            items.put(it.handle, it);
+            found.add(it);
         }
+        if (!found.isEmpty()) listener.onFiles(found, false);
+        // Pronto o tipo pedido, o resto é lido em silêncio.
+        if (!done || list.complete()) tellProgress();
+        if (list.complete()) listener.log("Cartão: " + items.size() + " fotos e vídeos");
         return true;
     }
 
@@ -600,7 +652,10 @@ final class CameraLink {
                 if (attempt > 0) pause(1000 * attempt);
                 final SonyCard c = needCard();
                 SonyCard.Item now = c.info(it.handle);
-                if (now == null || !now.key().equals(it.key())) return "O cartão mudou. Atualize a lista e tente de novo.";
+                if (now == null || !now.key().equals(it.key())) {
+                    list.forget();
+                    return "O cartão mudou. Atualize a lista e tente de novo.";
+                }
                 if (Album.freeBytes() < it.size + (100L << 20)) return "O celular está sem espaço para " + it.name + ".";
                 final long t = System.nanoTime();
                 album.save(it, new Album.Writer() {

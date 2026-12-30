@@ -21,6 +21,7 @@ function nativo() {
     meter: (on) => (cam.meter = on),
     measure: () => later({ t: 'measured', ...cam.luz, approx: false, settled: true }, 60),
     connectIfNear: () => {},
+    want: (t) => cam.chamadas.push('want ' + t),
     connect(senha, cartao) {
       cam.chamadas.push(`connect ${senha} ${cartao}`)
       later({ t: 'link', state: 'connecting', msg: 'Procurando a câmera' }, 0)
@@ -325,6 +326,12 @@ function nativo() {
     // vídeo sem miniatura na câmera: ícone até baixar, depois a do celular
     await p.tap('[data-tipo=video]')
     assert.equal(await p.locator('.mini').count(), 2)
+    // o tipo escolhido passa a ser lido primeiro, e o estado diz isso
+    assert.ok(await cam(() => window.cam.chamadas.includes('want video')))
+    assert.equal(await txt('#fotos-estado'), '2 vídeos no cartão')
+    await p.evaluate(() => TWB.on({ t: 'card', state: 'reading', msg: '', read: 12, total: 300 }))
+    assert.equal(await txt('#fotos-estado'), 'lendo vídeos primeiro: 12 de 300')
+    await p.evaluate(() => TWB.on({ t: 'card', state: 'done', msg: '', read: 300, total: 300 }))
     await p.waitForTimeout(250)
     assert.equal(await p.locator('.mini.pronta').count(), 1)
     await p.locator('.mini .marca').nth(1).tap()

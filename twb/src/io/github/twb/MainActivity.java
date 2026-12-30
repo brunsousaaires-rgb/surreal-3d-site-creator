@@ -363,6 +363,11 @@ public final class MainActivity extends Activity implements Meter.Listener, Came
         }
 
         @JavascriptInterface
+        public void want(String type) {
+            link.want(type);
+        }
+
+        @JavascriptInterface
         public void thumbs(String ids) {
             link.wantThumbs(ids(ids));
         }

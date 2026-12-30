@@ -27,6 +27,7 @@ public final class SonyCard implements Closeable {
     private static final int OP_OPEN_SESSION = 0x1002;
     private static final int OP_CLOSE_SESSION = 0x1003;
     private static final int OP_GET_STORAGE_IDS = 0x1004;
+    private static final int OP_GET_STORAGE_INFO = 0x1005;
     private static final int OP_GET_OBJECT_HANDLES = 0x1007;
     private static final int OP_GET_OBJECT_INFO = 0x1008;
     private static final int OP_GET_OBJECT = 0x1009;
@@ -71,6 +72,36 @@ public final class SonyCard implements Closeable {
         }
     }
 
+    /** O que a câmera conta de cada item do cartão, inclusive pastas e arquivos auxiliares. */
+    static final class Entry {
+        int handle;
+        int format;
+        long size;
+        String name = "";
+        String date = "";
+
+        String line() {
+            return Integer.toHexString(handle) + "\t" + Integer.toHexString(format) + "\t" + size + "\t" + date + "\t" + name + "\t.";
+        }
+
+        /** @return null se a linha estiver cortada ou estragada */
+        static Entry parse(String line) {
+            String[] p = line.split("\t", -1);
+            if (p.length != 6 || !p[5].equals(".")) return null;
+            try {
+                Entry e = new Entry();
+                e.handle = (int) Long.parseLong(p[0], 16);
+                e.format = Integer.parseInt(p[1], 16);
+                e.size = Long.parseLong(p[2]);
+                e.date = p[3];
+                e.name = p[4];
+                return e;
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+    }
+
     // As miniaturas dos vídeos ficam em arquivos ao lado (C0001T01.JPG) e os proxies em C0001S03.MP4.
     private static final Pattern MOVIE_THUMB = Pattern.compile("(.+)T\\d\\d\\.JPG", Pattern.CASE_INSENSITIVE);
     private static final Pattern PROXY = Pattern.compile("C\\d{4}S\\d\\d\\.MP4", Pattern.CASE_INSENSITIVE);
@@ -80,7 +111,8 @@ public final class SonyCard implements Closeable {
     private DeviceInfo device;
     private int[] storages = {};
     private boolean transferMode;
-    private final Map<String, Integer> movieThumbs = new HashMap<String, Integer>();
+    /** Pode ser o mesmo de uma conexão para a outra. */
+    public Map<String, Integer> movieThumbs = new HashMap<String, Integer>();
     private int sonyThumbs;
     private int sonyThumbFailures;
     public String model = "";
@@ -163,40 +195,83 @@ public final class SonyCard implements Closeable {
     public int[] handles() throws IOException {
         List<Integer> all = new ArrayList<Integer>();
         for (int s : storages) for (int h : ints(data(OP_GET_OBJECT_HANDLES, s, 0, 0))) all.add(h);
+        return newestFirst(all);
+    }
+
+    /** Só os arquivos de um formato, ou null se a câmera não souber separar. */
+    public int[] handles(int format) throws IOException {
+        List<Integer> all = new ArrayList<Integer>();
+        for (int s : storages) {
+            PtpIp.Response r = ptp.transaction(OP_GET_OBJECT_HANDLES, new int[] {s, format, 0}, null);
+            if (r.code != RC_OK) {
+                log.log(String.format("Cartão: não separa por tipo (0x%04X)", r.code));
+                return null;
+            }
+            for (int h : ints(r.data)) all.add(h);
+        }
+        return newestFirst(all);
+    }
+
+    private static int[] newestFirst(List<Integer> all) {
         int[] r = new int[all.size()];
         for (int i = 0; i < r.length; i++) r[i] = all.get(r.length - 1 - i);
         return r;
     }
 
+    /** Câmera e cartão (pela capacidade), para a lista guardada no celular. */
+    public String identity() throws IOException {
+        StringBuilder sb = new StringBuilder(model + "-" + device.serial);
+        for (int s : storages) {
+            PtpIp.Response r = ptp.transaction(OP_GET_STORAGE_INFO, new int[] {s}, null);
+            long capacity = r.code == RC_OK && r.data.length >= 14 ? ByteBuffer.wrap(r.data).order(ByteOrder.LITTLE_ENDIAN).getLong(6) : 0;
+            sb.append('-').append(Long.toHexString(capacity));
+        }
+        return sb.toString().replaceAll("[^A-Za-z0-9-]", "");
+    }
+
     /** @return null quando não é uma foto nem um vídeo */
     public Item info(int handle) throws IOException {
+        return item(entry(handle));
+    }
+
+    Entry entry(int handle) throws IOException {
         ByteBuffer b = ByteBuffer.wrap(data(OP_GET_OBJECT_INFO, handle)).order(ByteOrder.LITTLE_ENDIAN);
-        Item it = new Item();
+        Entry e = new Entry();
+        e.handle = handle;
         try {
             b.getInt();
-            int format = b.getShort() & 0xffff;
+            e.format = b.getShort() & 0xffff;
             b.getShort();
-            it.size = b.getInt() & 0xffffffffL;
-            if (format == FORMAT_FOLDER) return null;
+            e.size = b.getInt() & 0xffffffffL;
+            if (e.format == FORMAT_FOLDER) return e;
             b.position(52);
-            it.name = DeviceInfo.str(b);
-            it.date = DeviceInfo.str(b);
-        } catch (BufferUnderflowException | IllegalArgumentException e) {
+            e.name = DeviceInfo.str(b);
+            e.date = DeviceInfo.str(b);
+        } catch (BufferUnderflowException | IllegalArgumentException ex) {
             throw new CameraException("Não entendi os dados de um arquivo da câmera.");
         }
-        it.handle = handle;
+        if (e.size == UNKNOWN_SIZE && device.has(OP_GET_OBJECT_PROP)) { // 4 GB ou mais não cabe no campo normal
+            PtpIp.Response r = ptp.transaction(OP_GET_OBJECT_PROP, new int[] {handle, PROP_SIZE}, null);
+            if (r.code == RC_OK && r.data.length >= 8) e.size = ByteBuffer.wrap(r.data).order(ByteOrder.LITTLE_ENDIAN).getLong();
+        }
+        return e;
+    }
+
+    /** @return null quando não é uma foto nem um vídeo */
+    Item item(Entry e) {
+        if (e.format == FORMAT_FOLDER) return null;
+        Item it = new Item();
+        it.handle = e.handle;
+        it.name = e.name;
+        it.size = e.size;
+        it.date = e.date;
         it.kind = kind(it.name);
         Matcher m = MOVIE_THUMB.matcher(it.name);
         if (m.matches()) {
-            movieThumbs.put(m.group(1).toUpperCase(Locale.ROOT), handle);
+            movieThumbs.put(m.group(1).toUpperCase(Locale.ROOT), e.handle);
             return null;
         }
-        if (it.kind == null || PROXY.matcher(it.name).matches()) return null;
-        if (it.size == UNKNOWN_SIZE && device.has(OP_GET_OBJECT_PROP)) { // 4 GB ou mais não cabe no campo normal
-            PtpIp.Response r = ptp.transaction(OP_GET_OBJECT_PROP, new int[] {handle, PROP_SIZE}, null);
-            if (r.code == RC_OK && r.data.length >= 8) it.size = ByteBuffer.wrap(r.data).order(ByteOrder.LITTLE_ENDIAN).getLong();
-        }
-        return it;
+        return it.kind == null || PROXY.matcher(it.name).matches() ? null : it;
     }
 
     static String kind(String name) {

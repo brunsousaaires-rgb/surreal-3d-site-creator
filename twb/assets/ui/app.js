@@ -264,7 +264,7 @@ function pintaCorrecao() {
 // ---- fotos e vídeos ----
 const fo = {
   onde: 'camera',
-  tipo: '',
+  tipo: ler('tipo', ''),
   estado: '', // do cartão: opening, reading, done, refused, error
   msg: '',
   lidos: 0,
@@ -320,13 +320,28 @@ function miniatura(i) {
   return local ? `celular/${local}` : ''
 }
 
+/** O cartão pode ter milhares de arquivos: cada quadradinho só ganha conteúdo quando chega perto da tela. */
+const perto = new IntersectionObserver(
+  (es) => {
+    for (const e of es) {
+      if (!e.isIntersecting) continue
+      perto.unobserve(e.target)
+      preenche(e.target)
+    }
+  },
+  { root: $('#fotos'), rootMargin: '900px 0px' },
+)
+
 const olho = new IntersectionObserver(
   (es) => {
     for (const e of es) {
       const id = e.target.item.id
       if (e.isIntersecting) fo.visiveis.add(id)
       else fo.visiveis.delete(id)
-      if (e.isIntersecting) pintaMini(e.target)
+      if (e.isIntersecting) {
+        preenche(e.target)
+        pintaMini(e.target)
+      }
     }
     pedeMinis()
   },
@@ -344,6 +359,7 @@ function pedeMinis() {
 }
 
 function pintaMini(c) {
+  if (!c.firstChild) return
   const i = c.item
   const url = miniatura(i)
   if (url && fo.visiveis.has(i.id) && c.url !== url) {
@@ -365,15 +381,21 @@ function celula(i) {
   const c = document.createElement('div')
   c.className = 'mini'
   c.item = i
+  fo.celulas.set(i.id, c)
+  perto.observe(c)
+  olho.observe(c)
+  return c
+}
+
+function preenche(c) {
+  if (c.firstChild) return
+  const i = c.item
   c.innerHTML =
     `<button type="button" class="ver"><svg><use href="#i-${i.kind === 'video' ? 'video' : 'fotos'}"/></svg><img alt="" decoding="async"></button>` +
     `<small>${i.kind === 'video' ? '<svg><use href="#i-video"/></svg>Vídeo' : i.kind === 'raw' ? 'RAW' : ''}</small>` +
     (i.local ? '' : '<svg class="tem"><use href="#i-ok"/></svg><button type="button" class="marca"><i><svg><use href="#i-ok"/></svg></i></button>')
   if (!i.local) c.querySelector('.marca').setAttribute('aria-label', `Escolher ${i.name}`)
-  fo.celulas.set(i.id, c)
   pintaMini(c)
-  olho.observe(c)
-  return c
 }
 
 /** Põe o arquivo no dia e na ordem certos (mais novo primeiro): a lista chega aos poucos e fora de ordem. */
@@ -381,7 +403,8 @@ function encaixa(i) {
   if (!noFiltro(i)) return
   const dia = i.date.slice(0, 8)
   const g = $('#galeria')
-  let s = [...g.children].find((x) => x.dataset.dia <= dia)
+  // quase sempre entra no fim
+  let s = g.lastChild?.dataset.dia === dia ? g.lastChild : [...g.children].find((x) => x.dataset.dia <= dia)
   if (s?.dataset.dia !== dia) {
     const novo = document.createElement('section')
     novo.dataset.dia = dia
@@ -398,6 +421,7 @@ function encaixa(i) {
 
 function montaGaleria() {
   olho.disconnect()
+  perto.disconnect()
   fo.visiveis.clear()
   fo.celulas.clear()
   $('#galeria').replaceChildren()
@@ -413,12 +437,13 @@ function pintaFotos() {
   pilula('#onde', cam ? 0 : 1)
   pilula('.chips', ['', 'foto', 'video'].indexOf(fo.tipo))
   $('#reler').hidden = !cam || !ligada || fo.estado !== 'done' || !!fo.indo
-  const n = lista().size
-  let estado = cam ? (ligada ? plural(n, 'arquivo no cartão', 'arquivos no cartão') : 'direto do cartão da ZV-E10') : plural(n, 'arquivo na pasta TWB da galeria', 'arquivos na pasta TWB da galeria')
+  const n = fo.tipo ? [...lista().values()].filter(noFiltro).length : lista().size
+  const [um, muitos] = { '': ['arquivo', 'arquivos'], foto: ['foto', 'fotos'], video: ['vídeo', 'vídeos'] }[fo.tipo]
+  let estado = cam ? (ligada ? plural(n, `${um} no cartão`, `${muitos} no cartão`) : 'direto do cartão da ZV-E10') : plural(n, `${um} na pasta TWB da galeria`, `${muitos} na pasta TWB da galeria`)
   let aviso = ''
   let botao = ''
   if (!cam) {
-    if (!n) aviso = 'Nada transferido ainda. O que você baixar da câmera aparece aqui e na galeria do celular.'
+    if (!lista().size) aviso = 'Nada transferido ainda. O que você baixar da câmera aparece aqui e na galeria do celular.'
   } else if (st.link === 'wifi' || st.link === 'connecting') {
     estado = 'conectando'
   } else if (!ligada) {
@@ -427,12 +452,12 @@ function pintaFotos() {
   } else if (fo.estado === 'opening') {
     estado = 'abrindo o cartão'
   } else if (fo.estado === 'reading') {
-    estado = `lendo o cartão: ${fmtK(fo.lidos)} de ${fmtK(fo.total)}`
+    estado = `lendo ${fo.tipo ? `${muitos} primeiro` : 'o cartão'}: ${fmtK(fo.lidos)} de ${fmtK(fo.total)}`
   } else if (fo.estado === 'error') {
     aviso = fo.msg
     botao = 'Tentar de novo'
   } else if (fo.estado === 'refused' || !n) {
-    if (fo.estado === 'done') aviso = 'O cartão está sem fotos e vídeos.'
+    if (fo.estado === 'done') aviso = fo.tipo ? `Nenhum${fo.tipo === 'foto' ? 'a foto' : ' vídeo'} no cartão.` : 'O cartão está sem fotos e vídeos.'
     else {
       estado = 'cartão fechado'
       aviso = 'Nesta conexão a ZV-E10 não mostra o cartão. Nela, desligue o PC Remoto e ligue a Conexão com smartphone, que serve também para o balanço.'
@@ -831,6 +856,8 @@ $('#filtro').onclick = (e) => {
   const b = e.target.closest('[data-tipo]')
   if (!b) return
   fo.tipo = b.dataset.tipo
+  guardar('tipo', fo.tipo)
+  Native.want(fo.tipo) // esse tipo passa a ser lido primeiro
   montaGaleria()
 }
 $('#reler').onclick = () => Native.showCard(true)
@@ -908,6 +935,7 @@ if (ler('senhaFotos', '')) {
   guardar('senhaFotos', '')
 }
 $('#senha').value = ler('senha', '')
+Native.want(fo.tipo)
 pintaLink()
 vai('medir')
 Native.connectIfNear(false)

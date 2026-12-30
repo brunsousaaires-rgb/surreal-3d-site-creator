@@ -32,6 +32,10 @@ class FakeCamera {
     /** Na "Conexão com smartphone", aceita também o controle. */
     volatile boolean smartControl = true;
     volatile int slowMs;
+    /** Aceita pedir só os arquivos de um formato. */
+    volatile boolean byFormat = true;
+    /** Quantas vezes perguntaram por um arquivo. */
+    volatile int infos;
     final java.util.Map<Integer, Obj> card = new java.util.TreeMap<Integer, Obj>();
     private String session = "";
     private boolean transfer;
@@ -287,9 +291,19 @@ class FakeCamera {
                 if (smart && (plainCard ? session.equals("comum") : transfer)) out = new W().n(2, 4).n(0x10001, 4).n(0x20000, 4).b();
                 else rc = 0x2013;
                 break;
+            case 0x1005:
+                out = new W().n(4, 2).n(3, 2).n(0, 2).n(64L << 30, 8).n(1L << 30, 8).n(0, 4).str("").str("").b();
+                break;
             case 0x1007: {
-                W hw = new W().n(card.size(), 4);
-                for (int h : card.keySet()) hw.n(h, 4);
+                if (p[1] != 0 && !byFormat) {
+                    rc = 0x2014;
+                    break;
+                }
+                if (verbose) System.out.println("LISTA");
+                java.util.List<Integer> hs = new java.util.ArrayList<Integer>();
+                for (Obj o : card.values()) if (p[1] == 0 || o.format == p[1]) hs.add(o.handle);
+                W hw = new W().n(hs.size(), 4);
+                for (int h : hs) hw.n(h, 4);
                 out = hw.b();
                 break;
             }
@@ -319,6 +333,8 @@ class FakeCamera {
                 break;
             case 0x1008:
                 if (card.containsKey(p[0])) {
+                    infos++;
+                    if (verbose) System.out.println("PERGUNTA");
                     Obj o = card.get(p[0]);
                     out = new W().n(0x10001, 4).n(o.format, 2).n(0, 2).n(o.huge ? 0xffffffffL : o.data.length, 4).raw(new byte[40]).str(o.name).str(o.date).str("").b();
                     break;

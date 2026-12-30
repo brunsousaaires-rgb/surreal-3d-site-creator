@@ -11,6 +11,7 @@ final class DeviceInfo {
     final Set<Integer> operations = new HashSet<Integer>();
     final String model;
     final String firmware;
+    final String serial;
 
     DeviceInfo(byte[] d) throws CameraException {
         ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
@@ -25,6 +26,7 @@ final class DeviceInfo {
             String maker = str(b);
             model = str(b);
             firmware = str(b);
+            serial = b.hasRemaining() ? str(b) : "";
             if (!maker.toLowerCase(java.util.Locale.ROOT).contains("sony")) {
                 throw new CameraException("Esta câmera (" + maker + " " + model + ") não é Sony.");
             }

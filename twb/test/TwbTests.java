@@ -1,5 +1,6 @@
 import io.github.twb.core.Calibrator;
 import io.github.twb.core.CameraException;
+import io.github.twb.core.CardList;
 import io.github.twb.core.PtpIp;
 import io.github.twb.core.SonyCamera;
 import io.github.twb.core.SonyCard;
@@ -29,9 +30,32 @@ public class TwbTests {
         return c;
     }
 
+    /** Como no celular: confirma na hora cada pacote recebido. */
+    static class Quick implements PtpIp.Connector {
+        final int port;
+
+        Quick(int port) {
+            this.port = port;
+        }
+
+        @Override
+        public Socket connect() throws java.io.IOException {
+            return new Socket("127.0.0.1", port);
+        }
+
+        @Override
+        public void hurry(Socket s) {
+            try {
+                s.setOption(jdk.net.ExtendedSocketOptions.TCP_QUICKACK, true);
+            } catch (java.io.IOException | UnsupportedOperationException e) {
+                // sistema sem a opção
+            }
+        }
+    }
+
     static SonyCard openCard(FakeCamera f) throws Exception {
         Thread.sleep(60); // a câmera simulada só aceita uma conexão por vez
-        PtpIp p = new PtpIp(() -> new Socket("127.0.0.1", f.port()), new byte[16], "TWB");
+        PtpIp p = new PtpIp(new Quick(f.port()), new byte[16], "TWB");
         p.timeoutMs = 2000;
         SonyCard c = new SonyCard(p, l -> {});
         c.pollMs = 30;
@@ -145,6 +169,84 @@ public class TwbTests {
         s.close();
     }
 
+    /** Lê com o cartão grande até o tipo pedido acabar (ou tudo) e devolve os nomes na ordem em que chegaram. */
+    static java.util.List<String> read(CardList l, SonyCard c, String want, boolean all) throws Exception {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        while (all ? !l.complete() : !l.done(want)) for (SonyCard.Item i : l.more(c, want, 12)) names.add(i.name);
+        return names;
+    }
+
+    static void list() throws Exception {
+        System.out.println("Lista do cartão");
+        FakeCamera f = new FakeCamera(0);
+        f.smart = true;
+        byte[] b = new byte[10];
+        // 900 fotos em 9 dias e 100 vídeos (com XML e miniatura) nos mesmos dias, em pastas separadas
+        for (int i = 0; i < 900; i++) f.add(0x20000 + i, 0x3801, String.format("DSC%05d.JPG", i), String.format("202612%02dT12%02d%02d", 10 + i / 100, i % 100 / 60, i % 60), b);
+        for (int i = 0; i < 100; i++) {
+            String day = String.format("202612%02dT13%02d00", 10 + i * 9 / 100, i % 60);
+            f.add(0x30000 + i * 2, 0xB982, String.format("C%04d.MP4", i), day, b);
+            f.add(0x30001 + i * 2, 0x3000, String.format("C%04dM01.XML", i), day, b);
+            f.add(0x40000 + i, 0x3801, String.format("C%04dT01.JPG", i), day, b);
+        }
+        java.io.File dir = java.nio.file.Files.createTempDirectory("twb").toFile();
+        StringBuilder log = new StringBuilder();
+        for (boolean byFormat : new boolean[] {true, false}) {
+            f.byFormat = byFormat;
+            String how = byFormat ? "" : " (câmera que não separa por tipo)";
+            SonyCard c = openCard(f);
+            CardList l = new CardList(new java.io.File(dir, "a" + byFormat), log::append);
+            ok(l.open(c).isEmpty() && !l.done("video"), "cartão novo: nada conhecido" + how);
+            f.infos = 0;
+            java.util.List<String> v = new java.util.ArrayList<>();
+            while (v.size() < 100) for (SonyCard.Item i : l.more(c, "video", 12)) if (i.kind.equals("video")) v.add(i.name);
+            ok(f.infos <= (byFormat ? 112 : 420), "vídeos primeiro: os 100 em " + f.infos + " leituras de 1200" + how);
+            if (byFormat) ok(l.done("video") && !l.done("") && l.total("video") == 100 && l.read("video") == 100 && l.total("foto") == 1100, "sabe quando os vídeos acabaram");
+            long t = System.nanoTime();
+            int before = f.infos;
+            read(l, c, "video", true);
+            double each = (System.nanoTime() - t) / 1e6 / (f.infos - before);
+            ok(each < 10, String.format("cada arquivo em %.1f ms, sem a espera de 40 ms da confirmação", each));
+            ok(l.complete() && l.done("") && l.read("") == 1200 && f.infos == 1200, "depois lê o resto, uma vez cada" + how);
+
+            f.infos = 0;
+            CardList again = new CardList(new java.io.File(dir, "a" + byFormat), log::append);
+            int n = again.open(c).size();
+            ok(n == 1000 && again.complete() && f.infos <= 6, "na outra vez já conhece os 1000, com " + f.infos + " leituras" + how);
+            c.close();
+            Thread.sleep(60);
+        }
+        f.byFormat = true;
+        SonyCard c = openCard(f);
+        java.io.File a = new java.io.File(dir, "b");
+        CardList l = new CardList(a, log::append);
+        l.open(c);
+        java.util.List<String> first = new java.util.ArrayList<>();
+        for (int i = 0; i < 12; i++) for (SonyCard.Item i2 : l.more(c, "", 12)) first.add(i2.date.substring(0, 8));
+        java.util.List<String> sorted = new java.util.ArrayList<>(first);
+        sorted.sort(java.util.Comparator.reverseOrder());
+        ok(first.equals(sorted) && first.get(0).equals("20261218"), "em Tudo, fotos e vídeos chegam do dia mais novo para o mais antigo");
+        ok(new CardList(a, log::append).open(c).size() == first.size(), "interrompida, continua de onde parou");
+        java.nio.file.Files.write(a.listFiles()[0].toPath(), "20001\t3801\t1".getBytes(), java.nio.file.StandardOpenOption.APPEND);
+        l = new CardList(a, log::append);
+        l.open(c);
+        read(l, c, "foto", false);
+        ok(l.done("foto") && !l.done("video"), "fotos primeiro");
+        read(l, c, "", true);
+        ok(new CardList(a, log::append).open(c).size() == 1000, "gravação cortada no meio não estraga a lista");
+
+        f.add(0x20900, 0x3801, "DSC00900.JPG", "20261230T120000", b);
+        f.card.remove(0x20005);
+        f.infos = 0;
+        l = new CardList(a, log::append);
+        int known = l.open(c).size();
+        java.util.List<String> fresh = read(l, c, "", true);
+        ok(known == 999 && fresh.equals(java.util.Arrays.asList("DSC00900.JPG")) && f.infos <= 7, "foto nova e foto apagada: só lê a nova");
+        for (FakeCamera.Obj o : f.card.values()) o.date = o.date.replace("202612", "202711"); // formatado: mesmos números, outros arquivos
+        ok(new CardList(a, log::append).open(c).isEmpty() && log.toString().contains("não é o mesmo"), "outro cartão com os mesmos números: percebe e lê tudo");
+        c.close();
+    }
+
     static Calibrator calibrator(SonyCamera c) {
         Calibrator k = new Calibrator(c, jpeg -> {
             java.awt.image.BufferedImage im = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(jpeg));
@@ -241,6 +343,7 @@ public class TwbTests {
         ok(fails(() -> open(g)).contains("Pareamento"), "explica quando falta parear");
 
         card();
+        list();
         System.out.println("Cor");
         WhiteMath.Light l = WhiteMath.fromXy(0.4476, 0.4074);
         near(l.kelvin, 2856, 15, "luz A");

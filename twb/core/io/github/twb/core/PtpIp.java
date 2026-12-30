@@ -38,6 +38,12 @@ public final class PtpIp implements Closeable {
     /** Abre uma conexão TCP com a câmera (no Android, presa à rede Wi-Fi dela). */
     public interface Connector {
         Socket connect() throws IOException;
+
+        /**
+         * Chamado a cada pedido: que o celular confirme na hora o que receber. Sem isso ele espera uns 40 ms
+         * para confirmar, e uma câmera que manda a resposta em pacotes pequenos fica parada esperando.
+         */
+        default void hurry(Socket s) {}
     }
 
     public static final class Response {
@@ -248,6 +254,7 @@ public final class PtpIp implements Closeable {
             out.write(packet(START_DATA, le(12).putInt(id).putLong(send.length).array()));
             out.write(packet(END_DATA, le(4 + send.length).putInt(id).put(send).array()));
         }
+        connector.hurry(cmd);
         ByteArrayOutputStream data = null;
         long streamed = 0;
         while (true) {

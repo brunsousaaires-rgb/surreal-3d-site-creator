@@ -124,6 +124,17 @@ tap "Medir a luz"
 wait_for "Aplicado na ZV-E10"
 shot 5-de-volta
 
+# Fecha e abre de novo: o cartão já é conhecido, então só confere alguns arquivos em vez de ler os 23.
+adb shell am force-stop io.github.twb
+sleep 2
+adb shell am start -W -n io.github.twb/.MainActivity > /dev/null
+wait_for "^ZV-E10$" 40
+tap "^Fotos$"
+wait_for "DSC00001.JPG, foto" 30
+N=$(awk '/^LISTA/ { n = 0 } /^PERGUNTA/ { n++ } END { print n }' "$OUT/camera.txt")
+echo "  na segunda vez perguntou por $N arquivos"
+if [ "$N" -gt 6 ]; then echo "FALHOU: leu o cartão todo de novo"; exit 1; fi
+
 adb logcat -d > "$OUT/logcat.txt"
 if grep -E "ANR in io.github.twb|FATAL EXCEPTION|Uncaught (Reference|Type|Syntax)Error" "$OUT/logcat.txt"; then
   echo "FALHOU: erro no log"

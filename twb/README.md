@@ -38,7 +38,10 @@ testados contra a câmera simulada. Se algo falhar, mande o texto de *Câmera �
     relendo a lista de propriedades. Códigos conforme o libgphoto2; no ajuste fino, conforme a
     referência do Camera Remote SDK da Sony, `0xC0` = 0 e cada unidade vale 0,25 casa (para cima é G
     ou A, para baixo é M ou B).
-  - `SonyCard`: lista, miniaturas (`0xD8B1`, `GetThumb` ou o JPEG ao lado do vídeo), prévia (`0xD8B0`) e
+  - `CardList`: a lista do cartão. A câmera informa um arquivo por vez, então o que já foi lido fica guardado
+    no celular (a cada abertura confere 6 arquivos espalhados), o tipo escolhido no filtro é lido primeiro e
+    o mais novo vem antes.
+  - `SonyCard`: miniaturas (`0xD8B1`, `GetThumb` ou o JPEG ao lado do vídeo), prévia (`0xD8B0`) e
     download (`GetObject`, direto para o disco). Tenta uma sessão comum; se o cartão não aparece, pede o
     modo de transferência (`0x9210` e `0x9212`). A leitura em pedaços não funciona no firmware 2.02 (dado
     do projeto CamPort), então um arquivo interrompido recomeça do zero.
@@ -47,7 +50,8 @@ testados contra a câmera simulada. Se algo falhar, mande o texto de *Câmera �
 - `src/`: Android.
   - `Meter`: Camera2; usa os ganhos de balanço automático e as matrizes de fábrica do sensor.
   - `CameraLink`: entra no Wi-Fi da câmera (`WifiNetworkSpecifier`), prende as conexões a ele e alterna
-    entre ajustes e cartão, porque a câmera só faz um por vez.
+    entre ajustes e cartão, porque a câmera só faz um por vez. Pede ao Android confirmação imediata dos
+    pacotes (`TCP_QUICKACK`): sem ela, cada pedido pode esperar 40 ms à toa.
   - `Album`: a pasta `DCIM/TWB` e as miniaturas do que já está no celular.
   - `TransferService`: mantém a transferência com a tela apagada.
   - `MainActivity`: a imagem da câmera com a interface por cima.
