@@ -210,6 +210,7 @@ function pintaLink() {
   $('#status span').textContent = { off: 'Conectar', wifi: 'Entrando no Wi-Fi', connecting: 'Conectando', on: nome }[s]
   $('#cam-estado').textContent = { off: 'desconectada', wifi: 'entrando no Wi-Fi', connecting: 'conectando', on: `${nome} conectada` }[s]
   $('#campo-senha').hidden = $('#modo').hidden = s !== 'off'
+  $('#preparar').hidden = s === 'on' // conectada, o passo a passo só empurraria a calibração para baixo
   $('#conectar').textContent = { off: 'Conectar', on: 'Desconectar' }[s] || 'Cancelar'
   $('#conectar').classList.toggle('cheio', s === 'off')
   pintaCamera()
