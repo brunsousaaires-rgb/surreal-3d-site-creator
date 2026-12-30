@@ -23,7 +23,7 @@ finish() {
 }
 trap finish EXIT
 
-# Centro do primeiro elemento cujo texto ou descrição casa com a expressão.
+# Centro do primeiro elemento cujo texto ou descrição casa com a expressão (com ULTIMO=1, do último).
 where() {
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb pull /sdcard/ui.xml "$OUT/ui.xml" > /dev/null 2>&1
   python3 - "$OUT/ui.xml" "$1" <<'PY'
@@ -32,7 +32,9 @@ try:
     root = E.parse(sys.argv[1]).getroot()
 except Exception:
     sys.exit(1)
-for n in root.iter('node'):
+import os
+nodes = list(root.iter('node'))
+for n in reversed(nodes) if os.environ.get('ULTIMO') else nodes:
     if re.search(sys.argv[2], n.get('text', '')) or re.search(sys.argv[2], n.get('content-desc', '')):
         a = list(map(int, re.findall(r'\d+', n.get('bounds'))))
         print((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)
@@ -85,7 +87,7 @@ if [ "$K" -lt 4200 ] || [ "$K" -gt 4400 ] || [ "$GM" -lt 186 ] || [ "$GM" -gt 19
 tap "^Fotos$"
 tap "Trocar a conexão"
 sleep 2
-tap "^Conectar$"
+ULTIMO=1 tap "^Conectar$" # o primeiro é o da barra de cima, que só leva a esta aba
 wait_for "^ZV-E10$" 40
 tap "^Fotos$"
 wait_for "17 arquivos no cartão" 30
