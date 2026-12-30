@@ -207,10 +207,30 @@ tap "^Parar de vigiar$"
 rm build/rosto
 
 # Fecha e abre de novo: o cartão já é conhecido, então só confere alguns arquivos em vez de ler os 23.
-adb shell am force-stop io.github.twb
-sleep 2
-adb shell am start -W -n io.github.twb/.MainActivity > /dev/null
-wait_for "^ZV-E10$" 40
+# Repete com um toque logo depois de abrir, porque uma vez esse toque não teve efeito.
+aba() { for _ in 1 2 3 4; do where "$1" > /dev/null && return 0; sleep 1; done; return 1; }
+PERDIDOS=0
+for i in 1 2 3 4; do
+  adb shell am force-stop io.github.twb
+  sleep 2
+  adb shell am start -W -n io.github.twb/.MainActivity > /dev/null
+  wait_for "^ZV-E10$" 40
+  wait_for "^Fotos$"
+  T=$(date +%s%3N)
+  adb shell input tap $AT
+  T=$(($(date +%s%3N) - T))
+  if aba "^Takes bons$"; then echo "  abertura $i: o toque pegou (injetado em $T ms)"; continue; fi
+  PERDIDOS=$((PERDIDOS + 1))
+  echo "  abertura $i: o toque NÃO pegou (injetado em $T ms)"
+  adb logcat -d -t 400 | grep -iE "InputDispatcher|Choreographer|Skipped|longpress|io.github.twb" | cut -c1-200 | tail -12
+  tap "^Fotos$"
+done
+echo "  toques sem efeito logo depois de abrir: $PERDIDOS de 4"
+wait_for "DSC00001.JPG, foto" 30
+# Um toque demorado num botão tem de valer como toque.
+wait_for "^Medir$"
+adb shell input swipe $AT $AT 900
+if aba "^Medir a luz$"; then echo "  ok  toque demorado troca de aba"; else echo "  toque demorado NÃO troca de aba"; fi
 tap "^Fotos$"
 wait_for "DSC00001.JPG, foto" 30
 N=$(awk '/^LISTA/ { n = 0 } /^PERGUNTA/ { n++ } END { print n }' "$OUT/camera.txt")
