@@ -41,10 +41,21 @@ for n in root.iter('node'):
 sys.exit(1)
 PY
 }
+# Outro app do emulador travou antes de a ordem de esconder avisos valer: fecha o aviso dele, que cobre
+# a tela. Se quem travou foi o TWB, não mexe, e o teste falha.
+dismiss() {
+  grep -qE "isn(&apos;|&#39;|')t responding|keeps stopping" "$OUT/ui.xml" 2>/dev/null || return 0
+  grep -qE 'text="TWB (isn|keeps)' "$OUT/ui.xml" && return 0
+  local at
+  at=$(where "^Close app$") || return 0
+  echo "  aviso de outro app fechado"
+  adb shell input tap $at
+}
 wait_for() {
   for _ in $(seq "${2:-20}"); do
     # Guarda o lugar: uma segunda leitura da tela logo em seguida às vezes vem vazia.
     if AT=$(where "$1"); then echo "  ok  apareceu: $1"; return 0; fi
+    dismiss
     sleep 1
   done
   echo "FALHOU: não apareceu: $1"
